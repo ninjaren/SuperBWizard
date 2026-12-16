@@ -19,6 +19,7 @@ class LogFile:
     """寫入失敗（例如磁碟滿了、沒有權限）時安靜略過，不影響正在做的事。"""
 
     def __init__(self, path: str | Path):
+        """準備紀錄檔：建立資料夾；檔案太大時先把舊的改名成 .old.log（只保留一份舊的）。"""
         self.path = Path(path)
         self._lock = threading.Lock()
         try:
@@ -29,6 +30,7 @@ class LogFile:
             pass
 
     def write(self, text: str, when: float | None = None) -> None:
+        """寫入一筆紀錄，每一行前面加上時間；多個執行緒同時寫時用鎖排隊，行才不會交錯。"""
         stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(when or time.time()))
         lines = str(text).splitlines() or [""]
         with self._lock:

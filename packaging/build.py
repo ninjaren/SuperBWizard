@@ -118,6 +118,7 @@ LICENSE.txt           Button Wizard 本身的授權條款（個人、非商業�
 
 
 def _version() -> str:
+    """讀取 bwapp.__version__（版本號只寫在一個地方）。"""
     sys.path.insert(0, str(ROOT))
     from bwapp import __version__
 
@@ -125,6 +126,7 @@ def _version() -> str:
 
 
 def run_pyinstaller() -> None:
+    """用 PyInstaller 依 button_wizard.spec 打包成 dist\\ButtonWizard\\（先刪掉上一次的結果）。"""
     print("== 執行 PyInstaller ==", flush=True)
     if APP_DIR.exists():
         shutil.rmtree(APP_DIR)
@@ -136,6 +138,7 @@ def run_pyinstaller() -> None:
 
 
 def copy_extras(version: str) -> None:
+    """把範例腳本、說明文件、純文字說明、授權條款與第三方套件授權放進打包好的資料夾。"""
     print("== 放入範例腳本、文件與授權 ==", flush=True)
     scripts = APP_DIR / "scripts"
     scripts.mkdir(exist_ok=True)
@@ -227,6 +230,7 @@ def copy_licenses(target: Path) -> None:
 
 
 def make_zip(version: str) -> Path:
+    """把打包好的資料夾壓縮成 ButtonWizard-<版本>-win64.zip，回傳壓縮檔路徑。"""
     print("== 壓縮 ==", flush=True)
     zip_path = DIST / f"ButtonWizard-{version}-win64.zip"
     zip_path.unlink(missing_ok=True)
@@ -239,6 +243,7 @@ def make_zip(version: str) -> Path:
 
 
 def main() -> int:
+    """打包流程：讀版本 → PyInstaller → 放入其他檔案 → 壓縮，最後印出大小。"""
     version = _version()
     run_pyinstaller()
     copy_extras(version)

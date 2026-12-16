@@ -70,56 +70,69 @@ class _CallContext:
     """給工具用的 ToolContext：同一個服務，但日誌會標出是哪個 AI 工具做的。"""
 
     def __init__(self, service: AiService, session: Session):
+        """service：AI 服務本身；session：發出這次呼叫的 AI 連線（日誌與信任設定依連線區分）。"""
         self._service = service
         self._session = session
         self.library = service.window.library
 
     def permissions(self) -> dict[str, bool]:
+        """目前開放了哪些權限（給 get_status 工具回報）。"""
         return self._service.permissions()
 
     def editor_state(self, name: str) -> str | None:
+        """這個腳本在編輯器裡的狀態：None（沒開著）、"clean"（開著、已存檔）、"dirty"（有沒存的修改）。"""
         return self._service.window.ai_editor_state(name)
 
     def before_write(self, name: str, folder: Path) -> None:
+        """AI 寫入 .py 檔之前：記下使用者目前的版本（之後執行前讓使用者看差異）。"""
         self._service.state.before_write(name, folder)
 
     def script_written(self, name: str, file: str, created: bool, meta_changed: bool) -> None:
+        """AI 寫入檔案之後：.py 檔標記為「AI 改過、還沒確認」，並請主視窗更新清單與編輯器。"""
         info = self.library.get(name)
         if info is not None and file.lower().endswith(".py"):
             self._service.state.after_write(name, info.folder, self._session.client)
         self._service.window.ai_script_written(name, file, created, meta_changed)
 
     def log(self, text: str) -> None:
+        """寫一筆紀錄，標上是哪個 AI 工具做的。"""
         self._service.record(text, self._session.client)
 
     # 等級 2
     def run_script(self, info: ScriptInfo, timeout: int) -> tools.PendingResult:
+        """排進執行佇列；結果（日誌、狀態）在腳本跑完時交回。"""
         run = AiRun(self._service, self._session, info, timeout)
         self.log(f"AI：要求執行「{info.name}」（最多 {timeout} 秒）")
         self._service.window.queue_ai_run(run)
         return run.pending
 
     def run_code(self, code: str, timeout: int) -> tools.PendingResult:
+        """把一段程式存成暫存腳本再排進執行佇列。"""
         return self._service.start_code(self._session, code, timeout)
 
     def stop_script(self) -> dict[str, Any]:
+        """停止目前正在執行的腳本（不論是誰啟動的），跟使用者按 F10 一樣。"""
         result = self._service.window.ai_stop_script()
         if result.get("stopped"):
             self.log(f"AI：停止「{result['name']}」")
         return result
 
     def status(self) -> dict[str, Any]:
+        """Button Wizard 目前的狀態（正在執行什麼、佇列裡有幾個）。"""
         return self._service.window.ai_status()
 
     def schedules_paused(self) -> bool:
+        """使用者是不是暫停了所有排程。"""
         return self._service.window.act_pause_schedules.isChecked()
 
     def set_schedules(self, info: ScriptInfo, schedules: list[Schedule]) -> tools.PendingResult:
+        """跳出確認對話框；使用者確定後才真的改排程。"""
         self.log(f"AI：要求設定「{info.name}」的排程（{len(schedules)} 個），等使用者確認")
         return self._service.window.ai_confirm_schedules(self._session, info, schedules)
 
     # 等級 3
     def background(self, work: Callable[[], tools.ToolResult]) -> tools.PendingResult:
+        """在背景執行緒做 work（截圖、文字辨識），結果交回主執行緒。"""
         return self._service.run_in_background(work)
 
 
@@ -139,6 +152,10 @@ class AiRun:
 
     def __init__(self, service: AiService, session: Session, info: ScriptInfo, timeout: int,
                  code: str | None = None, line_offset: int = 0):
+        """
+        service／session：誰要求的；info：要執行的腳本；timeout：最多幾秒（排隊也算）；
+        code：run_code 的原始程式碼（一般腳本是 None）；line_offset：run_code 前面自動加了幾行。
+        """
         self.service = service
         self.session = session
         self.info = info
@@ -162,20 +179,24 @@ class AiRun:
 
     @property
     def is_code(self) -> bool:
+        """這次執行的是 run_code 的一段程式（而不是腳本庫裡的腳本）。"""
         return self.code is not None
 
     # ---- 計時
     def start_clock(self) -> None:
+        """開始（或繼續）倒數時間限制。"""
         self._clock_since = time.monotonic()
         self._timer.start(max(0, int(self._remaining * 1000)))
 
     def pause_clock(self) -> None:
+        """暫停倒數（等使用者確認時不算時間），把已經用掉的時間扣掉。"""
         if self._clock_since is not None:
             self._remaining -= time.monotonic() - self._clock_since
             self._clock_since = None
         self._timer.stop()
 
     def _on_deadline(self) -> None:
+        """時間到：還在排隊或等確認就不執行了；已經在執行就停止腳本，結果記為 timeout。"""
         if self.state in ("queued", "confirming"):
             self.service.window.drop_ai_run(self)
             self.finish("timeout", message=f"「{self.info.name}」等了 {self.timeout} 秒還沒輪到執行，這次沒有執行")
@@ -185,10 +206,12 @@ class AiRun:
 
     # ---- 執行過程（由 MainWindow 呼叫）
     def on_started(self) -> None:
+        """腳本開始執行（主視窗呼叫）。"""
         self.state = "running"
         self.started_at = time.monotonic()
 
     def on_message(self, msg: RunnerMessage) -> None:
+        """收集腳本的日誌與錯誤，執行完一起交給 AI。"""
         if msg.kind == "log":
             level, text = msg.data
             self.logs.append((msg.time, level, text))
@@ -196,6 +219,7 @@ class AiRun:
             self.error = str(msg.data)
 
     def on_exit(self, status: str) -> None:
+        """腳本結束：被取消、因逾時被停止的，結果狀態改成 cancelled／timeout，AI 才知道真正的原因。"""
         if self.cancelled:
             status = "cancelled"
         elif self.timed_out and status in ("stopped", "killed"):
@@ -216,6 +240,7 @@ class AiRun:
             self.service.window.stop_script()             # 腳本結束時（on_exit）才交回結果
 
     def finish(self, status: str, message: str | None = None) -> None:
+        """交回結果（只有第一次有效）：整理日誌、錯誤行號、花了多久，寫紀錄，並刪掉 run_code 的暫存資料夾。"""
         if self.state == "done":
             return
         self.state = "done"
@@ -227,6 +252,7 @@ class AiRun:
         seconds = None if self.started_at is None else now - self.started_at
         waited = (self.started_at or now) - self.enqueued_at
         line = last_location_in(self.error, str(self.info.main_file)) if self.error else 0
+        # 扣掉 run_code 自動補上的行；0 代表找不到行號，回傳 None
         line = max(0, line - self.line_offset) or None
         result = tools.run_result(self.info.name, status, seconds=seconds, waited=waited, logs=self.logs,
                                   error=self.error, error_line=line, message=message)
@@ -238,9 +264,15 @@ class AiRun:
 
 
 class AiService(QObject):
+    """
+    AI 接口在主程式裡的核心：連線管理、權限、執行工具、紀錄。
+
+    sessions_changed 在連線數或設定改變時發出（更新狀態列）。
+    """
     sessions_changed = Signal()
 
     def __init__(self, window: MainWindow):
+        """window：主視窗（工具透過它操作腳本庫、編輯器、執行佇列）。"""
         super().__init__(window)
         self.window = window
         self._sessions: dict[str, Session] = {}
@@ -259,9 +291,11 @@ class AiService(QObject):
     # -----------------------------------------------------------------------
     @property
     def enabled(self) -> bool:
+        """使用者有沒有開啟 AI 接口（預設關閉）。"""
         return self.window.settings.value(SETTING_ENABLED, False, bool)
 
     def set_enabled(self, enabled: bool) -> None:
+        """開啟或關閉 AI 接口，並通知連著的 AI 工具重新讀取工具清單。"""
         if enabled == self.enabled:
             return
         self.window.settings.setValue(SETTING_ENABLED, enabled)
@@ -272,14 +306,17 @@ class AiService(QObject):
 
     @property
     def run_allowed(self) -> bool:
+        """允許 AI 執行腳本與設定排程（等級 2）。"""
         return self.window.settings.value(SETTING_RUN, True, bool)
 
     @property
     def confirm_required(self) -> bool:
+        """AI 改過的程式碼，執行前要不要先讓使用者確認（預設要）。"""
         return self.window.settings.value(SETTING_CONFIRM, True, bool)
 
     @property
     def screen_allowed(self) -> bool:
+        """允許 AI 看畫面（等級 3，預設不允許）。"""
         return self.window.settings.value(SETTING_SCREEN, False, bool)
 
     def set_options(self, enabled: bool, run_allowed: bool, confirm_required: bool,
@@ -318,6 +355,7 @@ class AiService(QObject):
         return frozenset(levels)
 
     def permissions(self) -> dict[str, bool]:
+        """權限的白話版，給 get_status 工具回報（input 一律 False：AI 不能直接操作滑鼠鍵盤）。"""
         levels = self.levels()
         return {"write_scripts": 1 in levels, "run_scripts": 2 in levels, "screen": 3 in levels, "input": False,
                 "confirm_ai_changes": self.confirm_required}
@@ -334,6 +372,7 @@ class AiService(QObject):
         pending.on_cancel = lambda: pending.resolve(tools.ToolResult.error("AI 工具取消了這次呼叫"))
 
         def target() -> None:
+            """背景執行緒的工作：做完後透過訊號把結果送回主執行緒。"""
             result = work()
             try:
                 self._relay.finished.emit(pending, result)
@@ -345,16 +384,19 @@ class AiService(QObject):
 
     @staticmethod
     def _relay_finished(pending: tools.PendingResult, result: tools.ToolResult) -> None:
+        """（主執行緒）交回背景工作的結果。"""
         pending.resolve(result)
 
     # -----------------------------------------------------------------------
     # 「接下來都不用問」
     # -----------------------------------------------------------------------
     def trust(self, session: Session) -> None:
+        """使用者勾了「接下來都不用問」：這個連線在 TRUST_MINUTES 分鐘內執行時不用確認。"""
         self._trusted[session.id] = time.monotonic() + TRUST_MINUTES * 60
         self.record(f"使用者允許這個 AI 連線接下來 {TRUST_MINUTES} 分鐘執行時不用再確認", session.client)
 
     def is_trusted(self, session: Session) -> bool:
+        """這個連線目前是不是在「不用問」的期間內。"""
         until = self._trusted.get(session.id)
         return until is not None and time.monotonic() < until
 
@@ -362,6 +404,11 @@ class AiService(QObject):
     # run_code：存成暫存腳本再執行
     # -----------------------------------------------------------------------
     def start_code(self, session: Session, code: str, timeout: int) -> tools.PendingResult:
+        """
+        把 run_code 的程式存成暫存腳本並排進佇列。
+
+        沒有 from bw import 的話自動在第一行補上，錯誤的行號會扣掉這一行（line_offset），AI 看到的行號才對得上。
+        """
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         folder = run_code_dir(self.window.library.root) / stamp
         folder.mkdir(parents=True, exist_ok=True)
@@ -383,6 +430,7 @@ class AiService(QObject):
     # -----------------------------------------------------------------------
     @property
     def sessions(self) -> list[Session]:
+        """目前連著的 AI 工具。"""
         return list(self._sessions.values())
 
     def accept_session(self, sock: QLocalSocket, request: dict[str, Any]) -> None:
@@ -396,6 +444,7 @@ class AiService(QObject):
         session = Session(uuid.uuid4().hex[:12], str(request.get("client") or "AI 工具")[:80], sock,
                           request.get("pid") if isinstance(request.get("pid"), int) else None)
         self._sessions[session.id] = session
+        # sid=session.id：用預設參數「凍結」目前的值，lambda 之後被呼叫時才不會拿到別的連線
         sock.disconnected.connect(lambda sid=session.id: self._closed(sid))
         # 這條連線之後不會再收到請求；有資料進來就丟掉，避免緩衝區一直變大
         sock.readyRead.connect(lambda s=sock: s.readAll())
@@ -407,6 +456,7 @@ class AiService(QObject):
         self.sessions_changed.emit()
 
     def _closed(self, session_id: str) -> None:
+        """某個 AI 連線斷了：移除它與它的信任設定，更新狀態列。"""
         session = self._sessions.pop(session_id, None)
         self._trusted.pop(session_id, None)
         if session is None:
@@ -445,11 +495,13 @@ class AiService(QObject):
             self.sessions_changed.emit()
 
     def _broadcast(self, message: dict[str, Any]) -> None:
+        """對所有連著的 AI 工具送通知（例如工具清單變了）。"""
         for session in self._sessions.values():
             self._write(session.sock, message)
 
     @staticmethod
     def _write(sock: QLocalSocket, message: dict[str, Any]) -> None:
+        """寫一則訊息（一行 JSON）到管道；連線已經斷了就不寫。"""
         if sock.state() == QLocalSocket.LocalSocketState.ConnectedState:
             sock.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
             sock.flush()
@@ -497,6 +549,7 @@ class AiService(QObject):
         self._pending.append(pending)
 
         def done(result: tools.ToolResult) -> None:
+            """結果出來時：從等待清單移除，並把結果寫回保留著的管道連線。"""
             if key is not None:
                 self._calls.pop(key, None)
             if pending in self._pending:

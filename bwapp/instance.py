@@ -60,6 +60,7 @@ def send(root: str | Path, message: dict[str, Any], timeout: float = 3.0) -> dic
     reply: list[bytes] = []
 
     def talk() -> None:
+        """背景執行緒：送出一行 JSON 請求，再讀到換行為止當作回覆。"""
         # 讀寫放在另一個執行緒：對方卡住（例如介面忙碌）時，主執行緒才能在逾時後放棄
         try:
             pipe.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")

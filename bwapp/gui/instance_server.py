@@ -28,12 +28,14 @@ class DeferredReply:
     """晚一點才有的回覆。由 handler 建立並回傳，結果出來時呼叫 resolve()。"""
 
     def __init__(self, on_abandon: Callable[[], None] | None = None):
+        """on_abandon：還沒回覆對方就斷線時要做的事（例如取消那次 AI 呼叫）。"""
         self.on_abandon = on_abandon          # 回覆之前對方就斷線了（MCP 行程結束、AI 工具關閉）
         self._send: Callable[[dict[str, Any]], None] | None = None
         self._reply: dict[str, Any] | None = None
         self.done = False
 
     def resolve(self, reply: dict[str, Any]) -> None:
+        """結果出來了：送出回覆（只有第一次有效）。還沒接上連線的話先記著，接上時再送。"""
         if self.done:
             return
         self.done = True
@@ -43,11 +45,13 @@ class DeferredReply:
             self._reply = reply               # 還沒交給 InstanceServer（handler 還沒回傳）：先記著
 
     def _attach(self, send: Callable[[dict[str, Any]], None]) -> None:
+        """InstanceServer 把「怎麼回覆這條連線」交給它；結果已經先出來的話馬上送出。"""
         self._send = send
         if self._reply is not None:
             send(self._reply)
 
     def _abandoned(self) -> None:
+        """連線在回覆之前就斷了：標記完成，並通知 on_abandon。"""
         if not self.done:
             self.done = True
             if self.on_abandon is not None:
@@ -60,6 +64,10 @@ class InstanceServer(QObject):
     def __init__(self, root: str | Path, handler: Callable[[dict[str, Any]], dict[str, Any] | DeferredReply],
                  parent: QObject | None = None,
                  session_handler: Callable[[QLocalSocket, dict[str, Any]], None] | None = None):
+        """
+        root：腳本資料夾（管道名稱由它算出，不同腳本資料夾的 Button Wizard 互不干擾）；
+        handler：處理一般請求；session_handler：接手 AI 工具的長連線。
+        """
         super().__init__(parent)
         self.name = instance.server_name(root)
         self._handler = handler
@@ -76,9 +84,11 @@ class InstanceServer(QObject):
         return self._server.listen(self.name)
 
     def close(self) -> None:
+        """停止等待新的連線（程式結束時）。"""
         self._server.close()
 
     def _on_connection(self) -> None:
+        """有新連線：建立它的接收緩衝區，資料到了就處理，斷線就清掉。"""
         while self._server.hasPendingConnections():
             sock = self._server.nextPendingConnection()
             self._buffers[sock] = bytearray()
@@ -88,6 +98,7 @@ class InstanceServer(QObject):
                 self._on_ready(sock)
 
     def _forget(self, sock: QLocalSocket) -> None:
+        """連線斷了：丟掉緩衝區，並在之後刪除連線物件。"""
         self._buffers.pop(sock, None)
         try:
             sock.deleteLater()
@@ -95,6 +106,11 @@ class InstanceServer(QObject):
             pass        # 程式結束時連線可能已經跟著伺服器一起刪除了
 
     def _on_ready(self, sock: QLocalSocket) -> None:
+        """
+        連線有資料可讀：收到完整的一行（請求）就解析、交給 handler，再回覆。
+
+        請求太大（超過 MAX_REQUEST 還沒換行）直接中斷連線，避免被灌爆記憶體。
+        """
         buffer = self._buffers.get(sock)
         if buffer is None:
             return
@@ -124,6 +140,7 @@ class InstanceServer(QObject):
 
     @staticmethod
     def _reply(sock: QLocalSocket, reply: dict[str, Any]) -> None:
+        """寫出回覆並關閉連線（一條連線只處理一個請求）。"""
         try:
             if sock.state() != QLocalSocket.LocalSocketState.ConnectedState:
                 return

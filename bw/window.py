@@ -63,6 +63,7 @@ _bg_held_buttons: set[tuple[int, int, int]] = set()
 
 
 def _resolve_point(x: int | PointLike, y: int | None) -> Point:
+    """讓座標參數可以寫成 (x, y) 兩個數字，或一個 Point／(x, y)；統一換成 Point。"""
     if y is None:
         px, py = x  # type: ignore[misc]
         return Point(int(px), int(py))
@@ -74,6 +75,7 @@ def _enum_windows(parent: int | None = None) -> list[int]:
     handles: list[int] = []
 
     def callback(hwnd, _lparam):
+        """EnumWindows 每找到一個視窗就呼叫一次，把代碼收進清單。"""
         if hwnd:
             handles.append(hwnd)
         return True  # 回傳 True 才會繼續列舉
@@ -116,6 +118,7 @@ class Window:
     __slots__ = ("hwnd", "send_mode")
 
     def __init__(self, hwnd: int, send_mode: str = "post"):
+        """用視窗代碼（hwnd）建立物件；通常用 Window.find() 取得，不直接建立。"""
         if not hwnd:
             raise WindowError("視窗代碼（hwnd）不能是 0")
         self.hwnd = int(hwnd)
@@ -145,6 +148,7 @@ class Window:
         """
         want_proc = None
         if process:
+            # 執行檔名稱不分大小寫，也允許省略 .exe
             want_proc = process.lower()
             if not want_proc.endswith(".exe"):
                 want_proc += ".exe"
@@ -206,6 +210,7 @@ class Window:
         root=True 回傳最外層的頂層視窗；False 回傳最深層的控制項。
         """
         p = _resolve_point(x, y)
+        # WindowFromPoint 回傳的常是最深層的控制項，要頂層視窗就再往上找
         hwnd = w32.WindowFromPoint(wintypes.POINT(p.x, p.y))
         if not hwnd:
             return None
@@ -244,6 +249,7 @@ class Window:
     def parent(self) -> Window | None:
         """上一層視窗；頂層視窗回傳 None。"""
         hwnd = w32.GetAncestor(self.hwnd, w32.GA_PARENT)
+        # 頂層視窗的「上一層」是桌面，那不算父視窗
         if not hwnd or hwnd == w32.GetDesktopWindow():
             return None
         return Window(hwnd, self.send_mode)
@@ -298,22 +304,27 @@ class Window:
 
     @property
     def is_visible(self) -> bool:
+        """視窗是否「顯示中」（被其他視窗遮住、移到螢幕外也算顯示中）。"""
         return bool(w32.IsWindowVisible(self.hwnd))
 
     @property
     def is_minimized(self) -> bool:
+        """是否最小化。最小化的視窗無法截圖，背景找圖、找字前要先還原。"""
         return bool(w32.IsIconic(self.hwnd))
 
     @property
     def is_maximized(self) -> bool:
+        """是否最大化。"""
         return bool(w32.IsZoomed(self.hwnd))
 
     @property
     def is_enabled(self) -> bool:
+        """是否可以操作（灰色、停用的按鈕是 False）。"""
         return bool(w32.IsWindowEnabled(self.hwnd))
 
     @property
     def is_foreground(self) -> bool:
+        """是否是目前在最前面、有焦點的視窗。"""
         return w32.GetForegroundWindow() == self.hwnd
 
     @property
@@ -373,6 +384,7 @@ class Window:
         if fg == self.hwnd:
             return True
         current = w32.GetCurrentThreadId()
+        # 目前前景視窗所屬的執行緒；跟它「連線」後，Windows 才允許我們切換前景視窗
         fg_thread = w32.GetWindowThreadProcessId(fg, None) if fg else 0
         attached = bool(fg_thread and fg_thread != current
                         and w32.AttachThreadInput(current, fg_thread, True))
@@ -391,9 +403,11 @@ class Window:
         return False
 
     def minimize(self) -> None:
+        """最小化視窗。"""
         w32.ShowWindow(self.hwnd, w32.SW_MINIMIZE)
 
     def maximize(self) -> None:
+        """最大化視窗。"""
         w32.ShowWindow(self.hwnd, w32.SW_MAXIMIZE)
 
     def restore(self) -> None:
@@ -401,9 +415,11 @@ class Window:
         w32.ShowWindow(self.hwnd, w32.SW_RESTORE)
 
     def show(self) -> None:
+        """顯示被隱藏（hide）的視窗。"""
         w32.ShowWindow(self.hwnd, w32.SW_SHOW)
 
     def hide(self) -> None:
+        """隱藏視窗（工作列上也會消失，之後可以用 show 叫回來）。"""
         w32.ShowWindow(self.hwnd, w32.SW_HIDE)
 
     def close(self) -> None:
@@ -436,6 +452,7 @@ class Window:
             raise WindowError(f"讀取文字逾時（目標程式沒有回應）：{self!r}")
         length = result.value
         buf = ctypes.create_unicode_buffer(length + 1)
+        # 先問長度、再準備剛好夠大的緩衝區讀文字；用 Timeout 版本，目標程式當掉時不會卡住腳本
         w32.SendMessageTimeoutW(self.hwnd, w32.WM_GETTEXT, length + 1, ctypes.addressof(buf),
                                 w32.SMTO_ABORTIFHUNG, config.send_timeout_ms, ctypes.byref(result))
         return buf.value
@@ -524,6 +541,12 @@ class Window:
         return lparam
 
     def _bg_key(self, target: int, vk: int, up: bool) -> None:
+        """
+        對控制項 target 送一個按鍵的按下或放開訊息。
+
+        Alt 鍵要用 WM_SYSKEYDOWN／WM_SYSKEYUP，其他鍵用 WM_KEYDOWN／WM_KEYUP；
+        放開訊息走 _release_message，按下的鍵讓視窗關閉時不會誤報錯誤。
+        """
         if vk in _ALT_VKS:
             msg = w32.WM_SYSKEYUP if up else w32.WM_SYSKEYDOWN
         else:
@@ -549,8 +572,10 @@ class Window:
         lparam = w32.make_lparam(cx, cy)
         # 視窗類別有 CS_DBLCLKS 樣式時，第二下要送「雙擊」訊息才會被當成雙擊
         supports_dbl = bool(w32.GetClassLongPtrW(target, w32.GCL_STYLE) & w32.CS_DBLCLKS)
+        # 先送一個「滑鼠移到這裡」：有些按鈕要先收到移入，才會處理之後的按下
         self._message(target, w32.WM_MOUSEMOVE, 0, lparam)
         for i in range(clicks):
+            # 第 2、4…下（i 是奇數）送雙擊訊息，跟真的雙擊時 Windows 送的順序一樣
             msg = dbl if (i % 2 == 1 and supports_dbl) else down
             self._message(target, msg, mk, lparam)
             runtime.sleep(config.click_delay)
@@ -590,6 +615,7 @@ class Window:
         """背景移動滑鼠。button 指定時代表「按著該鍵移動」（拖曳中）。"""
         runtime.checkpoint()
         p = _resolve_point(x, y)
+        # wParam 標示哪些滑鼠鍵按著；拖曳中要帶上，目標程式才知道是在拖
         mk = _BG_BUTTONS[button.lower()][3] if button else 0
         target, cx, cy = self._target_at(p.x, p.y)
         self._message(target, w32.WM_MOUSEMOVE, mk, w32.make_lparam(cx, cy))
@@ -643,6 +669,7 @@ class Window:
             return
         vk = spec.vk
         target = self._key_target()
+        # 這個鍵對應的字元（例如 A 鍵 → 'A'，Enter → '\r'），沒有字元的鍵（F1、方向鍵）是 0
         char = w32.MapVirtualKeyW(vk, _MAPVK_VK_TO_CHAR) & 0xFFFF
         for i in range(times):
             runtime.checkpoint()
@@ -667,6 +694,7 @@ class Window:
         for vk in vks:
             self._bg_key(target, vk, up=False)
             runtime.sleep(config.key_delay)
+        # 反向放開：先放 C 再放 Ctrl，跟人按組合鍵的順序一樣
         for vk in reversed(vks):
             self._bg_key(target, vk, up=True)
 
@@ -686,6 +714,7 @@ class Window:
             encoded = ch.encode("utf-16-le")
             for i in range(0, len(encoded), 2):
                 unit = int.from_bytes(encoded[i:i + 2], "little")
+                # lParam = 1 代表重複次數 1；超過 U+FFFF 的字（表情符號）會拆成兩個 UTF-16 單位分別送出
                 self._message(target, w32.WM_CHAR, unit, 1)
             if interval > 0:
                 runtime.sleep(interval)
@@ -711,6 +740,8 @@ class Window:
         if width <= 0 or height <= 0:
             raise WindowError(f"視窗大小為 0，無法截圖：{self!r}")
 
+        # GDI 截圖的標準步驟：取得視窗的繪圖環境 → 建立記憶體中的畫布 → 讓視窗畫進畫布 → 讀出像素。
+        # 下面 finally 依相反順序釋放，否則每截一次就漏一些系統資源
         hdc = w32.GetDC(self.hwnd)
         memdc = w32.CreateCompatibleDC(hdc)
         bitmap = w32.CreateCompatibleBitmap(hdc, width, height)
@@ -729,6 +760,7 @@ class Window:
             hdr.biPlanes = 1
             hdr.biBitCount = 32
             hdr.biCompression = w32.BI_RGB
+            # 直接讓 GetDIBits 把像素寫進 numpy 陣列的記憶體，不用再複製一次（每個像素 B、G、R、保留 共 4 bytes）
             buf = np.empty((height, width, 4), dtype=np.uint8)
             rows = w32.GetDIBits(memdc, bitmap, 0, height, buf.ctypes.data,
                                  ctypes.byref(bmi), w32.DIB_RGB_COLORS)
@@ -740,6 +772,7 @@ class Window:
             w32.DeleteDC(memdc)
             w32.ReleaseDC(self.hwnd, hdc)
 
+        # 去掉第 4 個位元組，只留 BGR
         img = buf[:, :, :3]
         if client:
             # 內容區在整個視窗截圖中的位置 = 內容區螢幕座標 - 視窗螢幕座標
@@ -867,12 +900,14 @@ class Window:
     # 其他
     # -----------------------------------------------------------------------
     def __eq__(self, other: object) -> bool:
+        """兩個 Window 物件代表同一個視窗（hwnd 相同）就視為相等。"""
         return isinstance(other, Window) and other.hwnd == self.hwnd
 
     def __hash__(self) -> int:
         return hash(self.hwnd)
 
     def __repr__(self) -> str:
+        """除錯時顯示的文字：視窗代碼、標題與類別名稱。"""
         try:
             return f"<Window hwnd=0x{self.hwnd:X} title={self.title!r} class={self.class_name!r}>"
         except Exception:  # noqa: BLE001 - repr 不能丟例外
@@ -881,6 +916,7 @@ class Window:
 
 def release_all() -> None:
     """放開背景操作按著沒放的按鍵與滑鼠鍵。腳本結束時會自動呼叫。"""
+    # 用 PostMessage 而不是依 send_mode：清理階段不能等待目標程式回應
     for target, vk in list(_bg_held_keys):
         msg = w32.WM_SYSKEYUP if vk in _ALT_VKS else w32.WM_KEYUP
         w32.PostMessageW(target, msg, vk, Window._key_lparam(vk, up=True))

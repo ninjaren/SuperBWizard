@@ -35,11 +35,13 @@ class KeyToggle:
     """
 
     def __init__(self, key):
+        """key：要偵測的按鍵名稱，例如 "F6"。"""
         self.key = key
         # 腳本啟動時如果剛好按著這個鍵，不算一次按下
         self.was_down = is_pressed(key)
 
     def pressed(self):
+        """這個鍵是不是「剛剛才按下」（上次檢查時沒按、這次按著）。"""
         down = is_pressed(self.key)
         just_pressed = down and not self.was_down
         self.was_down = down

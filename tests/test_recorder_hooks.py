@@ -19,6 +19,7 @@ VK_F24 = 0x87  # 幾乎沒有程式使用的按鍵，送出也不會有副作用
 
 @pytest.fixture
 def restore_mouse():
+    """測試結束後把滑鼠移回原本的位置。"""
     original = bw.position()
     yield
     bw.move(original)
@@ -30,6 +31,7 @@ def _target():
 
 
 def test_hooks_capture_mouse_and_keyboard(restore_mouse):
+    """真的裝勾子：錄得到滑鼠移動與按鍵（這裡關掉「排除程式模擬的輸入」）。"""
     rec = InputRecorder(ignore_injected=False, ignore_own_windows=False)
     rec.start()
     try:
@@ -48,6 +50,7 @@ def test_hooks_capture_mouse_and_keyboard(restore_mouse):
 
 
 def test_injected_input_is_ignored_by_default(restore_mouse):
+    """預設排除程式模擬的輸入：bw 送出的按鍵不會被錄到。"""
     rec = InputRecorder()
     rec.start()
     try:
@@ -60,6 +63,7 @@ def test_injected_input_is_ignored_by_default(restore_mouse):
 
 
 def test_pause_drops_events(restore_mouse):
+    """暫停期間的操作不會被錄到。"""
     rec = InputRecorder(ignore_injected=False, ignore_own_windows=False)
     rec.start()
     try:
@@ -73,6 +77,7 @@ def test_pause_drops_events(restore_mouse):
 
 
 def test_restart_after_stop(restore_mouse):
+    """停止之後可以再開始錄製（勾子正確移除、重新安裝）。"""
     rec = InputRecorder(ignore_injected=False, ignore_own_windows=False)
     for _ in range(2):
         rec.start()

@@ -62,6 +62,7 @@ def test_invalid_schedules(data, message):
 
 
 def test_load_schedules_skips_bad_entries():
+    """讀取排程時略過格式錯誤的那幾條，並說明是第幾個；整個欄位格式錯也不會出錯。"""
     schedules, errors = load_schedules({"schedules": [{"kind": "daily", "time": "08:00"}, {"kind": "x"}]})
     assert len(schedules) == 1 and len(errors) == 1 and errors[0].startswith("第 2 個排程")
     assert load_schedules({}) == ([], [])
@@ -69,6 +70,7 @@ def test_load_schedules_skips_bad_entries():
 
 
 def test_daily_next_run():
+    """每天的排程：下一次執行時間（不含 after 本身），以及只在某幾天（例如週一到週五）。"""
     every_day = Schedule(kind="daily", time="08:30")
     assert every_day.next_run(TUE) == D(2026, 12, 16, 8, 30)
     assert every_day.next_run(D(2026, 12, 15, 8, 29, 59)) == D(2026, 12, 15, 8, 30)
@@ -80,6 +82,7 @@ def test_daily_next_run():
 
 
 def test_interval_next_run():
+    """每隔幾分鐘的排程：在時段內依間隔執行，時段結束不含，每天從開始時間重新算。"""
     window = Schedule(kind="interval", every=30, time="09:00", until="18:00")
     assert window.next_run(D(2026, 12, 15, 8, 0)) == D(2026, 12, 15, 9, 0)
     assert window.next_run(D(2026, 12, 15, 9, 0)) == D(2026, 12, 15, 9, 30)
@@ -93,6 +96,7 @@ def test_interval_next_run():
 
 
 def test_once_and_startup_next_run():
+    """一次性的排程過了就不再執行；啟動時的排程沒有「下一次時間」。"""
     once = Schedule(kind="once", date="2026-12-31", time="23:59")
     assert once.next_run(TUE) == D(2026, 12, 31, 23, 59)
     assert once.next_run(D(2027, 1, 1)) is None
@@ -115,6 +119,7 @@ def test_describe(schedule, text):
 
 
 def test_describe_when():
+    """時間的說明：今天、明天、這幾天（星期幾）、明年（含年份）。"""
     assert describe_when(D(2026, 12, 15, 20, 0), TUE) == "今天 20:00"
     assert describe_when(D(2026, 12, 16, 8, 5), TUE) == "明天 08:05"
     assert describe_when(D(2026, 12, 18, 8, 0), TUE) == "12/18（五）08:00"
@@ -131,6 +136,7 @@ def _engine(*schedules):
 
 
 def test_engine_runs_each_time_once():
+    """引擎：第一次只記下時間；時間到時執行一次，同一個時間點不會再執行。"""
     engine = _engine(Schedule(kind="daily", time="08:30"))
     assert engine.poll(D(2026, 12, 15, 8, 29, 55)) == ([], [])     # 第一次只記下時間
     due, missed = engine.poll(D(2026, 12, 15, 8, 30, 2))
@@ -139,6 +145,7 @@ def test_engine_runs_each_time_once():
 
 
 def test_engine_late_runs_are_missed_and_counted_once():
+    """中間有好幾個時間點只執行一次；太晚（例如電腦睡眠）的不補執行，回報錯過。"""
     engine = _engine(Schedule(kind="interval", every=1, time="00:00"))
     engine.reset(D(2026, 12, 15, 9, 0, 30))
     due, missed = engine.poll(D(2026, 12, 15, 9, 5, 10))            # 中間有 5 個時間點，只執行一次
@@ -151,6 +158,7 @@ def test_engine_late_runs_are_missed_and_counted_once():
 
 
 def test_engine_ignores_disabled_windows_and_clock_going_back():
+    """引擎只管啟用中的 app 排程；時間被往回調時從新的時間重新算。"""
     engine = _engine(Schedule(kind="daily", time="08:30", enabled=False),
                      Schedule(kind="daily", time="08:30", mode="windows"),
                      Schedule(kind="daily", time="08:30"))
@@ -161,6 +169,7 @@ def test_engine_ignores_disabled_windows_and_clock_going_back():
 
 
 def test_engine_upcoming_and_startup():
+    """接下來的排程依時間排序（已過的一次性排程不列）；啟動時的排程另外列出。"""
     engine = _engine(Schedule(kind="daily", time="20:00"), Schedule(kind="daily", time="18:00"),
                      Schedule(kind="startup", delay=5), Schedule(kind="once", date="2020-01-01", time="00:00"))
     assert [(d.entry.script, d.when.hour) for d in engine.upcoming(TUE)] == [("s1", 18), ("s0", 20)]
@@ -175,6 +184,7 @@ def _parse(xml):
 
 
 def test_task_xml_triggers_and_action(tmp_path):
+    """工作排程器的 XML：各種排程變成對應的觸發程序，app 與停用的排程不放進去，動作是執行這個腳本。"""
     schedules = [
         Schedule(kind="daily", time="08:30", weekdays=(0, 4), mode="windows"),
         Schedule(kind="interval", every=90, time="09:00", until="24:00", mode="windows"),
@@ -208,6 +218,7 @@ def test_task_xml_triggers_and_action(tmp_path):
 
 
 def test_register_and_unregister_call_schtasks(tmp_path, monkeypatch):
+    """註冊、刪除工作會呼叫 schtasks（這裡用假的），沒有 windows 排程時刪除工作。"""
     calls = []
 
     class Result:
@@ -215,6 +226,7 @@ def test_register_and_unregister_call_schtasks(tmp_path, monkeypatch):
             self.returncode, self.stdout, self.stderr = code, b"", b""
 
     def fake(*args):
+        """代替 schtasks：記下參數，/Create 時檢查 XML，/Query 依 exists 回報工作在不在。"""
         calls.append(args)
         if args[0] == "/Create":
             xml = Path(args[args.index("/XML") + 1]).read_text(encoding="utf-16")
@@ -238,9 +250,11 @@ def test_register_and_unregister_call_schtasks(tmp_path, monkeypatch):
 
 
 def test_autostart_uses_run_key(tmp_path, monkeypatch):
+    """登入時自動啟動：寫入、讀取、刪除 Run 機碼（這裡用假的 winreg）。"""
     store = {}
 
     class Key:
+        """假的登錄機碼（可以用在 with 裡）。"""
         def __enter__(self):
             return self
 
@@ -248,6 +262,7 @@ def test_autostart_uses_run_key(tmp_path, monkeypatch):
             return False
 
     class FakeWinreg:
+        """假的 winreg 模組：值存在 store 字典裡。"""
         HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ = 1, 2, 1
 
         def OpenKey(self, *args):  # noqa: N802 - 模仿 winreg 的名稱
@@ -256,6 +271,7 @@ def test_autostart_uses_run_key(tmp_path, monkeypatch):
         CreateKey = OpenKey
 
         def QueryValueEx(self, key, name):  # noqa: N802
+            """讀取值；不存在時丟出 FileNotFoundError（和真的一樣）。"""
             if name not in store:
                 raise FileNotFoundError(name)
             return store[name], 1
@@ -264,6 +280,7 @@ def test_autostart_uses_run_key(tmp_path, monkeypatch):
             store[name] = value
 
         def DeleteValue(self, key, name):  # noqa: N802
+            """刪除值；不存在時丟出 FileNotFoundError（和真的一樣）。"""
             if name not in store:
                 raise FileNotFoundError(name)
             del store[name]
@@ -291,6 +308,7 @@ def library(tmp_path):
 
 
 def test_save_schedules_keeps_other_meta(library):
+    """儲存排程時保留 meta.json 的其他欄位；沒有排程時移除欄位；腳本不存在時丟出錯誤。"""
     info = library.save_schedules("hello", [Schedule(kind="daily", time="08:30")])
     assert info.schedules == [Schedule(kind="daily", time="08:30")]
     meta = json.loads((library.root / "hello" / "meta.json").read_text(encoding="utf-8"))
@@ -302,6 +320,7 @@ def test_save_schedules_keeps_other_meta(library):
 
 
 def test_cli_schedules_lists_next_run(library, capsys):
+    """命令列 schedules 列出每個排程、執行方式與下一次執行時間。"""
     library.save_schedules("hello", [Schedule(kind="daily", time="08:30"),
                                      Schedule(kind="startup", mode="windows", enabled=False)])
     assert cli.main(["--scripts-dir", str(library.root), "schedules"]) == 0
@@ -311,6 +330,7 @@ def test_cli_schedules_lists_next_run(library, capsys):
 
 
 def test_cli_run_writes_log_file_and_runs_without_app(library, tmp_path):
+    """命令列 run --via-app：Button Wizard 沒開著時自己執行，輸出寫到紀錄檔（每行有日期）。"""
     log = tmp_path / "logs" / "hello.log"
     code = cli.main(["--scripts-dir", str(library.root), "run", "hello", "--via-app", "--no-hotkeys",
                      "--log-file", str(log)])
@@ -321,6 +341,7 @@ def test_cli_run_writes_log_file_and_runs_without_app(library, tmp_path):
 
 
 def test_cli_run_missing_script_is_logged(library, tmp_path):
+    """找不到腳本時，原因也寫進紀錄檔（工作排程器執行時才查得到）。"""
     log = tmp_path / "x.log"
     assert cli.main(["--scripts-dir", str(library.root), "run", "nope", "--log-file", str(log)]) == cli.EXIT_USAGE
     assert "無法執行" in log.read_text(encoding="utf-8")

@@ -116,9 +116,11 @@ class ToolResult:
 
     @classmethod
     def error(cls, message: str) -> ToolResult:
+        """建立一個錯誤結果：AI 會看到 message，可以依說明修正後再試。"""
         return cls({"error": message}, text=message, is_error=True)
 
     def to_mcp(self) -> dict[str, Any]:
+        """換成 MCP 的 CallToolResult：content（文字與圖片）、isError、structuredContent（結構化資料）。"""
         text = self.text if self.text is not None else json.dumps(self.data, ensure_ascii=False, indent=2)
         content: list[dict[str, Any]] = [{"type": "text", "text": text}]
         for png in self.images:
@@ -144,12 +146,14 @@ class PendingResult:
     """
 
     def __init__(self, on_cancel: Callable[[], None] | None = None):
+        """on_cancel：AI 工具取消這次呼叫時要做的事（停止腳本、關閉確認對話框）。"""
         self.result: ToolResult | None = None
         self.on_cancel = on_cancel
         self._callbacks: list[Callable[[ToolResult], None]] = []
 
     @property
     def done(self) -> bool:
+        """結果是否已經出來。"""
         return self.result is not None
 
     def resolve(self, result: ToolResult) -> None:
@@ -162,18 +166,26 @@ class PendingResult:
         self._callbacks.clear()
 
     def add_done_callback(self, callback: Callable[[ToolResult], None]) -> None:
+        """結果出來時呼叫 callback；已經有結果就立刻呼叫。"""
         if self.result is not None:
             callback(self.result)
         else:
             self._callbacks.append(callback)
 
     def cancel(self) -> None:
+        """取消這次呼叫；已經有結果時不做任何事（來不及取消了）。"""
         if self.result is None and self.on_cancel is not None:
             self.on_cancel()
 
 
 @dataclass(frozen=True)
 class Tool:
+    """
+    一個 AI 工具的定義：名稱、說明、參數格式、處理函式，以及開放等級與給 AI 工具的提示旗標。
+
+    level：1 = 讀寫腳本，2 = 執行與排程，3 = 看畫面；使用者在設定裡分別開放。
+    read_only／destructive／idempotent／open_world 會變成 MCP 的 annotations，讓 AI 工具決定要不要先問使用者。
+    """
     name: str
     title: str
     description: str
@@ -234,7 +246,9 @@ def _register(name: str, *, title: str, description: str, properties: dict[str, 
               required: tuple[str, ...] = (), level: int = 1, read_only: bool = True,
               destructive: bool = False, idempotent: bool = True, effect: str | None = None,
               open_world: bool = False):
+    """裝飾器：把處理函式註冊成一個工具，放進 TOOLS。參數的預設值從 properties 的 default 取出。"""
     def decorator(func: Callable[[ToolContext, dict[str, Any]], ToolResult | PendingResult]):
+        """真正做註冊的函式；回傳原本的函式，所以被裝飾的函式還是可以直接呼叫（測試用）。"""
         props = properties or {}
         defaults = {k: v["default"] for k, v in props.items() if "default" in v}
         TOOLS[name] = Tool(name, title, description, props, required, func, level,
@@ -282,6 +296,12 @@ _TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool
 
 
 def _validate(tool: Tool, args: dict[str, Any]) -> dict[str, Any]:
+    """
+    依工具的參數格式檢查 AI 給的參數，回傳「預設值 + 收到的值」。
+
+    檢查：沒有多餘的參數、必要的參數都有、型別正確、數字在範圍內。
+    錯誤訊息會列出可以用的參數，AI 看了就知道怎麼改。
+    """
     if not isinstance(args, dict):
         raise ToolError("參數要是 JSON 物件")
     unknown = sorted(set(args) - set(tool.properties))
@@ -375,6 +395,7 @@ def _read_text(path: Path) -> str:
 
 
 def _list_files(folder: Path) -> list[dict[str, Any]]:
+    """列出腳本資料夾裡的檔案（相對路徑與大小），略過 __pycache__；最多 MAX_LISTED_FILES 個。"""
     files = []
     for path in sorted(folder.rglob("*")):
         rel = path.relative_to(folder)
@@ -515,6 +536,7 @@ def _monitors() -> list[dict[str, Any]]:
     properties={"topic": {"type": "string", "description": "Function name, chapter number or title word."}},
 )
 def _get_guide(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """get_guide 工具：不給 topic 回傳寫腳本的規則與目錄；給 topic 回傳指令參考的那一段。"""
     topic = (args.get("topic") or "").strip()
     if not topic:
         text = guide.guide_text()
@@ -535,6 +557,7 @@ def _get_guide(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     ),
 )
 def _list_scripts(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """list_scripts 工具：所有腳本的名稱、標題、說明、啟用中的排程數與修改時間。"""
     scripts = []
     for info in ctx.library.list():
         try:
@@ -566,6 +589,7 @@ def _list_scripts(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     required=("name",),
 )
 def _read_script(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """read_script 工具：讀腳本裡的一個檔案。使用者正在編輯器裡改、還沒存檔時，提醒 AI 讀到的是存檔的版本。"""
     info = _script(ctx, args["name"])
     rel = _relative_file(args["file"], for_write=False)
     path = _resolve(info, rel)
@@ -625,6 +649,12 @@ _CODE_PROPS = {
     idempotent=True,
 )
 def _write_script(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """
+    write_script 工具：寫入整個檔案；腳本不存在時建立新腳本。
+
+    寫入 .py 檔前先通知 AiState（記下使用者的版本，之後執行前要使用者確認）；覆寫前會先備份。
+    寫完自動檢查程式碼，結果放在 check 裡回給 AI。
+    """
     name = args["name"]
     problem = validate_name(name)
     if problem:
@@ -641,6 +671,7 @@ def _write_script(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         ctx.before_write(name, ctx.library.root / name)
         info = ctx.library.create(name, code)
         created, backup = True, None
+        # 行數：換行的數量，最後一行沒有換行結尾時再加 1
         lines = code.count("\n") + (0 if code.endswith("\n") or not code else 1)
     else:
         _refuse_if_editing(ctx, name, rel)
@@ -694,6 +725,11 @@ def _update_meta(info: ScriptInfo, title: str | None, description: str | None) -
     idempotent=False,
 )
 def _edit_script(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """
+    edit_script 工具：把檔案裡的一段文字換成新的文字（old_text 必須剛好出現一次，除非 replace_all）。
+
+    回傳改到的行號範圍與附行號的預覽，AI 通常不用再讀一次檔案。
+    """
     info = _script(ctx, args["name"])
     rel = _relative_file(args["file"], for_write=True)
     path = _resolve(info, rel)
@@ -704,6 +740,7 @@ def _edit_script(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     if not old:
         raise ToolError("old_text 不能是空白")
     content = _read_text(path)
+    # 先數出現幾次：0 次代表 AI 記得的內容已經過時；多次代表無法確定要改哪一處
     count = content.count(old)
     if count == 0:
         raise ToolError(f"{rel} 裡找不到 old_text。請先用 read_script 讀取最新的內容，注意空白與縮排要完全一樣。")
@@ -796,7 +833,9 @@ def _preview(content: str, changes: list[dict[str, int]]) -> str:
     },
 )
 def _check_script(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """check_script 工具：不執行、只檢查程式碼（已存檔的腳本或一段程式碼，兩者擇一）。"""
     name, code = args.get("name"), args.get("code")
+    # 兩個都給或兩個都沒給都不行
     if (name is None) == (code is None):
         raise ToolError("請給 name（檢查已存檔的腳本）或 code（檢查一段程式碼），兩個只能給一個")
     if code is not None:
@@ -927,6 +966,7 @@ def _run_script(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
     effect="Runs code on the user's computer.",
 )
 def _run_code(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
+    """run_code 工具：執行一小段程式碼（暫存成腳本後執行），等它跑完再回傳日誌。實際執行交給 ctx.run_code。"""
     code = _normalize_newlines(args["code"])
     if not code.strip():
         raise ToolError("code 不能是空白")
@@ -987,6 +1027,7 @@ _SCHEDULE_HELP = (
     level=2,
 )
 def _list_schedules(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """list_schedules 工具：一個（或全部有排程的）腳本的排程設定、白話說明與下次執行時間。"""
     if args.get("name") is not None:
         infos = [_script(ctx, args["name"])]
     else:
@@ -1029,6 +1070,7 @@ def _list_schedules(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     effect="Changes when scripts run, after the user confirms.",
 )
 def _set_schedules(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
+    """set_schedules 工具：取代腳本的所有排程。先檢查每一個排程的格式，再交給 ctx.set_schedules 跳出確認對話框。"""
     info = _script(ctx, args["name"])
     schedules = []
     for number, item in enumerate(args["schedules"], 1):

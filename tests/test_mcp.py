@@ -35,6 +35,7 @@ MAIN = str(PROJECT / "main.py")
 # ===========================================================================
 class FakeBackend:
     def __init__(self):
+        """假的後端：記下被呼叫的工具，不連到 Button Wizard。"""
         self.server = None
         self.calls = []
         self.client = None
@@ -50,6 +51,7 @@ class FakeBackend:
                  "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": True}}]
 
     def call_tool(self, name, arguments):
+        """依工具名稱模擬各種情況：沒有這個工具、出錯、很慢、通知工具清單改變；其他的回傳收到的參數。"""
         self.calls.append((name, arguments))
         if name == "missing":
             raise UnknownToolError(name)
@@ -69,6 +71,7 @@ class FakeBackend:
 
 
 def _request(i, method, params=None):
+    """組一個 JSON-RPC 請求。"""
     message = {"jsonrpc": "2.0", "id": i, "method": method}
     if params is not None:
         message["params"] = params
@@ -103,6 +106,7 @@ def _by_id(replies):
 
 
 def test_initialize_and_version_negotiation():
+    """initialize：回傳能力、伺服器資訊與說明；協定版本認得就照用，不認得就回我們最新的版本。"""
     replies, backend = run_server([_initialize("2025-06-18", 1), _initialize("2099-01-01", 2),
                                    _initialize("2024-11-05", 3)])
     by_id = _by_id(replies)
@@ -117,6 +121,7 @@ def test_initialize_and_version_negotiation():
 
 
 def test_methods_and_errors():
+    """各種方法與錯誤：ping、tools/list、tools/call，沒有這個方法、沒有這個工具、工具出錯時的回應。"""
     replies, backend = run_server([
         _initialize(),
         _notification("notifications/initialized"),
@@ -157,6 +162,7 @@ def test_methods_and_errors():
 
 
 def test_old_protocol_versions_drop_new_fields():
+    """舊版協定不認得的欄位（annotations、title、structuredContent）不送。"""
     replies, _ = run_server([_initialize("2024-11-05"), _request(1, "tools/list"),
                              _request(2, "tools/call", {"name": "echo"})])
     by_id = _by_id(replies)
@@ -170,6 +176,7 @@ def test_old_protocol_versions_drop_new_fields():
 
 
 def test_cancelled_request_is_not_answered():
+    """被取消的請求不再回應，之後的請求照常處理。"""
     replies, _ = run_server([_initialize(), _request(5, "tools/call", {"name": "slow"}),
                              _notification("notifications/cancelled", {"requestId": 5}), _request(6, "ping")])
     by_id = _by_id(replies)
@@ -177,6 +184,7 @@ def test_cancelled_request_is_not_answered():
 
 
 def test_list_changed_only_after_initialized():
+    """工具清單改變的通知要等對方說初始化完成之後才送。"""
     replies, _ = run_server([_initialize(), _request(1, "tools/call", {"name": "notify"}),
                              _notification("notifications/initialized"),
                              _request(2, "tools/call", {"name": "notify"})])
@@ -191,6 +199,7 @@ mcp = pytest.importorskip("mcp")
 
 
 def _sdk_params(root):
+    """用官方 MCP SDK 啟動我們的 mcp 子指令的參數（--no-launch：不自動開啟 Button Wizard）。"""
     from mcp import StdioServerParameters
 
     return StdioServerParameters(command=sys.executable, args=[MAIN, "--scripts-dir", str(root), "mcp", "--no-launch"],
@@ -202,6 +211,7 @@ def _run_async_in_thread(coro_factory, timeout=60.0):
     box = {}
 
     def target():
+        """在另一個執行緒跑非同步的測試情境，結果或例外放進 box。"""
         try:
             box["value"] = asyncio.run(coro_factory())
         except BaseException as e:  # noqa: BLE001 - 交給主執行緒重新丟出
@@ -219,18 +229,21 @@ def _run_async_in_thread(coro_factory, timeout=60.0):
 
 
 def _qt_running():
+    """這個測試行程裡是不是已經有 Qt 應用程式。"""
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() is not None
 
 
 def test_sdk_client_without_button_wizard(tmp_path):
+    """官方 SDK 的用戶端：Button Wizard 沒開著時也能初始化、列出工具、讀取說明與資源。"""
     from mcp import Client
 
     root = tmp_path / "scripts"
     root.mkdir()
 
     async def scenario():
+        """連線後依序呼叫各種方法，回傳所有結果給測試檢查。"""
         async with Client(_sdk_params(root)) as client:
             tools = await client.list_tools()
             resources = await client.list_resources()
@@ -249,6 +262,7 @@ def test_sdk_client_without_button_wizard(tmp_path):
 
 
 def test_ai_enabled_reads_settings(tmp_path):
+    """ai_enabled 讀 settings.ini：沒有設定或讀不懂時視為關閉。"""
     root = tmp_path / "scripts"
     assert ai_enabled(root) is False
     (tmp_path / "settings.ini").write_text("[ai]\nenabled=true\n", encoding="utf-8")
@@ -274,6 +288,7 @@ def _in_thread(func, timeout=30.0):
     box = {}
 
     def target():
+        """在另一個執行緒執行 func，結果或例外放進 box。"""
         try:
             box["value"] = func()
         except Exception as e:  # noqa: BLE001 - 交給主執行緒重新丟出
@@ -290,6 +305,7 @@ def _in_thread(func, timeout=30.0):
 
 
 def test_backend_with_running_button_wizard(gui):
+    """Button Wizard 開著時，後端透過管道呼叫工具；使用者改權限時通知工具清單改變。"""
     window = gui
     root = window.library.root
     backend = AppBackend(root, launch=False)
@@ -365,6 +381,7 @@ def test_backend_with_running_button_wizard(gui):
 
 
 def test_unknown_session_and_tool(gui):
+    """不認識的連線要求重新連線；不存在的工具丟出 UnknownToolError。"""
     from bwapp import instance
 
     root = gui.library.root
@@ -383,6 +400,7 @@ def test_sdk_client_full_chain(gui):
     root = window.library.root
 
     async def scenario():
+        """完整的一串呼叫：列工具、環境、寫入、讀取、錯誤的名稱與不存在的工具。"""
         async with Client(_sdk_params(root)) as client:
             tools = await client.list_tools()
             env = await client.call_tool("get_environment", {})
@@ -416,6 +434,7 @@ def test_sdk_client_full_chain(gui):
 
 
 def test_settings_dialog(gui):
+    """AI 接口設定對話框產生的設定（JSON 與 claude mcp add 指令）正確。"""
     from bwapp.gui.ai_settings_ui import AiSettingsDialog, claude_code_command, json_config
 
     window = gui
@@ -447,6 +466,7 @@ def test_launch_outside_job(monkeypatch):
     popen_flags = []
 
     def fake_popen(args, creationflags=0, **kwargs):
+        """代替 subprocess.Popen：記下旗標；指定時模擬「不能脫離工作物件」。"""
         popen_flags.append(creationflags)
         if creationflags & proxy._CREATE_BREAKAWAY_FROM_JOB and fail_breakaway:
             raise PermissionError("拒絕存取")
@@ -472,6 +492,7 @@ def test_launch_outside_job(monkeypatch):
 
 
 def test_in_job_returns_bool():
+    """真的呼叫 Windows API 判斷是不是在工作物件裡（參數型別宣告錯誤時會丟出例外）。"""
     from bwapp.ai.proxy import _in_job
 
     assert isinstance(_in_job(), bool)       # 真的呼叫 Windows API（參數型別宣告錯誤時會丟出例外）

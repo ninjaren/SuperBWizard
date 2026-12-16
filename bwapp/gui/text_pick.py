@@ -33,7 +33,12 @@ class OcrTask(QObject):
     failed = Signal(str)
 
     def start(self, image: np.ndarray, origin: Point, scale: float | None = None) -> None:
+        """
+        開始在背景辨識。image：截圖（BGR）；origin：截圖左上角的螢幕座標（結果換算成螢幕座標）；
+        scale：辨識前放大的倍率（None = 自動）。
+        """
         def run() -> None:
+            """背景執行緒：辨識完發出 finished，出錯發出 failed（附上原因）。"""
             try:
                 lines = recognize(image, origin, scale=scale)
             except Exception as exc:  # noqa: BLE001 - 背景執行緒的錯誤一律回報給介面
@@ -46,6 +51,7 @@ class OcrTask(QObject):
 
     @staticmethod
     def _emit(signal, value) -> None:
+        """從背景執行緒發出訊號；接收的對話框已經刪除時忽略。"""
         try:
             signal.emit(value)
         except RuntimeError:

@@ -31,6 +31,7 @@ class ScreenContext(FakeContext):
     """背景工作直接在同一個執行緒做（測試不需要 Qt）。"""
 
     def background(self, work):
+        """測試用：直接在目前的執行緒做完，包成已經有結果的 PendingResult。"""
         pending = tools.PendingResult()
         pending.resolve(work())
         return pending
@@ -54,6 +55,7 @@ def ok(result):
 
 
 def _png_size(result):
+    """結果裡唯一那張 PNG 圖片的 (寬, 高)。"""
     images = [c for c in result["content"] if c["type"] == "image"]
     assert len(images) == 1 and images[0]["mimeType"] == "image/png"
     img = cv2.imdecode(np.frombuffer(base64.b64decode(images[0]["data"]), np.uint8), cv2.IMREAD_COLOR)
@@ -87,6 +89,7 @@ def _paint(canvas, image, x, y):
 
 @pytest.fixture
 def ctx(tmp_path):
+    """看畫面工具用的環境：暫存的腳本庫，裡面有一個「找圖」腳本。"""
     c = ScreenContext(tmp_path / "scripts")
     c.library.root.mkdir()
     c.library.create("找圖", "from bw import *\n")
@@ -111,6 +114,7 @@ def test_level_three_is_separate():
 
 
 def test_screenshot_scales_and_explains_coordinates(ctx, screen):
+    """截圖會縮小到模型看得清楚的大小，並說明怎麼把圖上的座標換回螢幕座標；紀錄只寫範圍。"""
     result = call(ctx, "screenshot")
     data = ok(result)
     assert data["origin"] == [-200, 0] and data["screen_region"] == [-200, 0, 2400, 900]
@@ -132,6 +136,7 @@ def test_screenshot_scales_and_explains_coordinates(ctx, screen):
 
 
 def test_read_screen_text_gives_screen_coordinates(ctx, screen):
+    """read_screen_text 回傳每行與每段的螢幕座標（含負座標的螢幕）。"""
     _paint(screen, _render([("確定、取消", 10, 10), ("訂單編號 A-007", 10, 60)], size=(400, 110),
                            font_size=26), -150, 300)
     result = call(ctx, "read_screen_text", {"region": [-180, 280, 500, 160]})
@@ -155,6 +160,7 @@ class FakeWindow:
     """假的視窗：內容區是一張圖，左上角在螢幕的 (500, 300)。"""
 
     def __init__(self, image):
+        """假視窗：內容區畫面是 image，內容區左上角在螢幕 (500, 300)。"""
         self.image = image
         self.hwnd = 4242
         self.title = "測試視窗"
@@ -172,6 +178,7 @@ class FakeWindow:
 
 
 def test_window_mode_gives_client_coordinates(ctx, monkeypatch):
+    """指定視窗時，同時回傳視窗內容區座標與螢幕座標。"""
     image = _render([("登入", 100, 40)], size=(300, 120), font_size=28)
     window = FakeWindow(image)
     monkeypatch.setattr(screen_tools, "_window", lambda args: window if args.get("window") else None)
@@ -192,6 +199,7 @@ def test_window_mode_gives_client_coordinates(ctx, monkeypatch):
 
 
 def test_capture_and_test_find_image(ctx, screen):
+    """capture_template 存下範本圖片並給出程式碼；test_find_image 在畫面上找得到它。"""
     button = np.zeros((30, 60, 3), np.uint8)
     cv2.rectangle(button, (3, 3), (56, 26), (40, 160, 40), -1)
     cv2.putText(button, "OK", (14, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
@@ -232,12 +240,14 @@ def test_capture_and_test_find_image(ctx, screen):
     ({"name": "沒有這個"}, "找不到腳本"),
 ])
 def test_capture_template_refuses(ctx, screen, args, message):
+    """capture_template 拒絕不合法的參數（檔名、範圍、腳本等，見 parametrize）。"""
     full = {"name": "找圖", "file": "ok.png", "region": [0, 0, 20, 20], **args}
     result = call(ctx, "capture_template", full)
     assert result["isError"] and message in result["content"][0]["text"]
 
 
 def test_pixel_and_parameter_types(ctx, screen):
+    """get_pixel 回傳正確顏色、螢幕外回報錯誤；參數型態不對時清楚說明。"""
     screen[10, 10 - SCREEN.left] = (0, 128, 255)               # BGR
     data = ok(call(ctx, "get_pixel", {"x": 10, "y": 10}))
     assert data["color"] == "#FF8000" and data["rgb"] == [255, 128, 0]
@@ -266,6 +276,7 @@ def test_real_windows_and_cursor(ctx):
 
 
 def test_tool_result_with_image():
+    """ToolResult 的圖片轉成 MCP 的 image 內容（base64 PNG）。"""
     mcp = tools.ToolResult({"a": 1}, text="x", images=[b"\x89PNG"]).to_mcp()
     encoded = base64.b64encode(b"\x89PNG").decode()
     assert mcp["content"][1] == {"type": "image", "data": encoded, "mimeType": "image/png"}
@@ -285,6 +296,7 @@ def backend(gui):
 
 
 def test_screen_permission_through_the_pipe(gui, backend):
+    """看畫面權限：預設關閉、工具清單裡沒有；使用者打開後才出現。"""
     names = {t["name"] for t in _in_thread(backend.list_tools)}
     assert "screenshot" not in names                          # 預設不允許看畫面
     assert gui.ai.permissions()["screen"] is False
@@ -306,6 +318,7 @@ def test_screen_permission_through_the_pipe(gui, backend):
 
 
 def test_settings_dialog_screen_box(gui, monkeypatch):
+    """設定對話框打開「看畫面」時先警告，使用者按「否」就不會打開。"""
     from PySide6.QtWidgets import QMessageBox
 
     from bwapp.gui.ai_settings_ui import AiSettingsDialog

@@ -77,6 +77,11 @@ _WINDOW_PROPS = {
 
 
 def _region(value: Any) -> Region | None:
+    """
+    檢查並轉換 AI 給的 region 參數：要是四個整數、寬高大於 0；沒給時回傳 None。
+
+    bool 也是 int 的子類別（True == 1），要特別排除，不然 [true, 0, 10, 10] 也會通過。
+    """
     if value is None:
         return None
     if (not isinstance(value, list) or len(value) != 4
@@ -88,6 +93,7 @@ def _region(value: Any) -> Region | None:
 
 
 def _region_list(r: Region) -> list[int]:
+    """Region 換成 JSON 用的 [left, top, width, height]。"""
     return [r.left, r.top, r.width, r.height]
 
 
@@ -101,14 +107,17 @@ except (AttributeError, OSError):
 
 
 def _is_cloaked(hwnd: int) -> bool:
+    """視窗是不是被 DWM「隱形」了：在其他虛擬桌面、或是背景中暫停的 UWP 程式。這種視窗列給 AI 只會造成混淆。"""
     if _dwm is None:
         return False
     value = ctypes.c_int(0)
+    # 屬性 14 是 DWMWA_CLOAKED；不是 0 就代表隱形中
     _dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(value), ctypes.sizeof(value))   # DWMWA_CLOAKED
     return value.value != 0
 
 
 def _short(text: str) -> str:
+    """太長的文字截斷並加上「…」，避免一個超長標題佔滿 AI 的內容空間。"""
     return text if len(text) <= MAX_TEXT_CHARS else text[:MAX_TEXT_CHARS] + "…"
 
 
@@ -132,6 +141,7 @@ def _window(args: dict[str, Any]) -> bw.Window | None:
 
 
 def _window_info(w: bw.Window) -> dict[str, Any]:
+    """把視窗的基本資料整理成給 AI 的字典；查不到執行檔名稱（權限不足）時留空。"""
     try:
         process = w.process_name
     except OSError:
@@ -154,6 +164,11 @@ class _Capture:
 
     def __init__(self, image: np.ndarray, screen_origin: Point, client_origin: Point | None,
                  window: bw.Window | None, description: str):
+        """
+        image：截到的圖；screen_origin：圖的左上角在螢幕上的位置；
+        client_origin：圖的左上角在視窗內容區的位置（全螢幕截圖時是 None）；window：截的是哪個視窗；
+        description：給日誌與 AI 看的範圍說明。
+        """
         self.image = image
         self.screen_origin = screen_origin
         self.client_origin = client_origin
@@ -162,6 +177,7 @@ class _Capture:
 
     @property
     def screen_region(self) -> Region:
+        """這張圖在螢幕上涵蓋的範圍。"""
         h, w = self.image.shape[:2]
         return Region(self.screen_origin.x, self.screen_origin.y, w, h)
 
@@ -210,6 +226,7 @@ def _capture(args: dict[str, Any]) -> _Capture:
 
 
 def _png(img: np.ndarray) -> bytes:
+    """把 BGR 圖片編碼成 PNG 位元組（傳給 AI 或存檔用）。"""
     ok, data = cv2.imencode(IMAGE_SUFFIX, img)
     if not ok:
         raise ToolError("圖片編碼失敗")
@@ -220,6 +237,7 @@ def _in_background(ctx: ToolContext, work: Callable[[], ToolResult]) -> PendingR
     """在背景執行緒執行；錯誤一律轉成工具錯誤（AI 看得到原因）。"""
 
     def safe() -> ToolResult:
+        """包住 work：任何錯誤都變成給 AI 的錯誤結果，背景執行緒不會因為例外而默默結束。"""
         try:
             return work()
         except ToolError as e:
@@ -255,14 +273,18 @@ def _in_background(ctx: ToolContext, work: Callable[[], ToolResult]) -> PendingR
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _screenshot(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
+    """screenshot 工具：截圖並縮小到 max_size 以內，同時告訴 AI 圖上座標怎麼換回真正的座標。"""
     ctx.log(f"AI：截圖（{_describe(args)}）")
 
     def work() -> ToolResult:
+        """在背景執行緒截圖、縮圖、組出說明（截圖可能要幾十毫秒到幾百毫秒）。"""
         cap = _capture(args)
         h, w = cap.image.shape[:2]
+        # scale = 實際像素 / 圖上像素；小於 1 代表圖本來就夠小，不縮放
         scale = max(h, w) / args["max_size"]
         img = cap.image
         if scale > 1:
+            # INTER_AREA 是縮小時畫質最好的方法，小字比較不會糊掉
             img = cv2.resize(img, (max(1, round(w / scale)), max(1, round(h / scale))), interpolation=cv2.INTER_AREA)
         else:
             scale = 1.0
@@ -311,9 +333,11 @@ def _screenshot(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _read_screen_text(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
+    """read_screen_text 工具：文字辨識，回傳每一行的文字與精確座標（純文字模型也能用）。"""
     ctx.log(f"AI：辨識畫面上的文字（{_describe(args)}）")
 
     def work() -> ToolResult:
+        """在背景執行緒截圖並辨識（第一次要載入模型，約 1 秒），整理成結構化資料與文字版兩份。"""
         cap = _capture(args)
         lines = recognize(cap.image, cap.screen_origin, min_score=args.get("min_score"))
         # 視窗內座標 = 螢幕座標 - (截圖左上角的螢幕座標 - 截圖左上角的視窗內座標)
@@ -386,6 +410,7 @@ def _quote(text: str) -> str:
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _list_windows(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """list_windows 工具：列出頂層視窗。預設略過沒有標題的與被 DWM 隱形的視窗。"""
     hidden = args["include_hidden"]
     found = bw.Window.find_all(title=args.get("title"), process=args.get("process"), visible_only=not hidden)
     windows = []
@@ -418,6 +443,7 @@ def _list_windows(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _list_controls(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """list_controls 工具：列出視窗裡的子控制項（按鈕、文字框…），附上視窗內座標，方便寫背景操作。"""
     w = _window(args)
     if w is None:
         raise ToolError("請用 window（標題的一部分）或 hwnd 指定視窗")
@@ -448,6 +474,7 @@ def _list_controls(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _get_pixel(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """get_pixel 工具：螢幕上一點的顏色。"""
     x, y = args["x"], args["y"]
     if not bw.virtual_screen().contains(x, y):
         raise ToolError(f"({x}, {y}) 不在螢幕上（整個螢幕是 {_region_list(bw.virtual_screen())}）")
@@ -466,6 +493,7 @@ def _get_pixel(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _get_cursor(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
+    """get_cursor 工具：滑鼠位置、底下的顏色、視窗與控制項。讓使用者可以「指給 AI 看」。"""
     p = bw.position()
     r, g, b = bw.pixel(p.x, p.y)
     data: dict[str, Any] = {"x": p.x, "y": p.y, "color": f"#{r:02X}{g:02X}{b:02X}", "note": UNTRUSTED_NOTE}
@@ -526,6 +554,11 @@ def _image_file(file: str) -> str:
     effect="Saves a PNG file in the script folder; an existing file is backed up to ai_history first.",
 )
 def _capture_template(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
+    """
+    capture_template 工具：從畫面截一塊存成找圖用的 PNG。
+
+    截圖在背景執行緒做，寫檔回到主執行緒做（備份、通知編輯器都要在主執行緒）；兩段用 _then 串起來。
+    """
     info = _script(ctx, args["name"])
     rel = _image_file(args["file"])
     path = _resolve(info, rel)
@@ -536,6 +569,7 @@ def _capture_template(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
     ctx.log(f"AI：從畫面截取「{info.name}」的 {rel}（{_describe(args)}）")
 
     def work() -> ToolResult:
+        """背景執行緒：截圖並確認範圍完全在螢幕／視窗裡（截到的大小要跟要求的一樣）。"""
         cap = _capture(args)
         h, w = cap.image.shape[:2]
         if (w, h) != (region.width, region.height):
@@ -569,6 +603,7 @@ def _then(pending: PendingResult, after: Callable[[ToolResult], ToolResult]) -> 
     chained = PendingResult(on_cancel=pending.cancel)
 
     def done(result: ToolResult) -> None:
+        """前一段做完時呼叫：執行 after，把它的結果（或錯誤）交給串好的 PendingResult。"""
         try:
             chained.resolve(after(result))
         except ToolError as e:
@@ -603,6 +638,7 @@ def _then(pending: PendingResult, after: Callable[[ToolResult], ToolResult]) -> 
     level=LEVEL, effect=_READ_EFFECT,
 )
 def _test_find_image(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
+    """test_find_image 工具：用跟 find_image 一樣的方法找圖，回報前幾個位置與相似度，並建議門檻與範圍。"""
     info = _script(ctx, args["name"])
     rel = _image_file(args["file"])
     path = _resolve(info, rel)
@@ -612,8 +648,10 @@ def _test_find_image(ctx: ToolContext, args: dict[str, Any]) -> PendingResult:
     ctx.log(f"AI：測試找圖「{info.name}」的 {rel}（{_describe(args)}）")
 
     def work() -> ToolResult:
+        """背景執行緒：截圖、比對，再依結果寫出給 AI 的建議（找到幾個、相似度離門檻多遠）。"""
         needle = bw.load_image(path)
         cap = _capture(args)
+        # 門檻 0：不管多不像都回傳前幾名，才能告訴 AI「最像的只有 0.6」這種資訊
         found = _image._match_all(cap.image, needle, 0.0, args["grayscale"], FIND_TOP)
         matches = []
         for x, y, score in found:

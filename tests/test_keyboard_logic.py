@@ -19,6 +19,7 @@ def fake_input(monkeypatch):
     physically_down: set[int] = set()
 
     def fake_send(inputs):
+        """代替 SendInput：記下送出的按鍵，並更新「目前按著的鍵」。"""
         for inp in inputs:
             vk = inp.ki.wVk
             up = bool(inp.ki.dwFlags & w32.KEYEVENTF_KEYUP)
@@ -35,6 +36,7 @@ def fake_input(monkeypatch):
 
 
 def test_uppercase_adds_and_releases_shift(fake_input):
+    """按大寫字母：自動按下 Shift，按完再放開。"""
     sent, down = fake_input
     keyboard.press("A")
     assert sent == [(VK_SHIFT, False), (VK_A, False), (VK_A, True), (VK_SHIFT, True)]
@@ -42,6 +44,7 @@ def test_uppercase_adds_and_releases_shift(fake_input):
 
 
 def test_existing_shift_is_not_released(fake_input):
+    """腳本已經按住 Shift 時：不重複按，也不在 press 結束時放開。"""
     sent, down = fake_input
     keyboard.key_down("shift")
     keyboard.press("A")
@@ -53,6 +56,7 @@ def test_existing_shift_is_not_released(fake_input):
 
 
 def test_user_physically_holding_shift(fake_input):
+    """使用者自己按著 Shift 時：不再補按，也不替使用者放開。"""
     sent, down = fake_input
     down.add(VK_SHIFT)  # 使用者自己按著 Shift（不是腳本按的）
     keyboard.press("A")
@@ -61,6 +65,7 @@ def test_user_physically_holding_shift(fake_input):
 
 
 def test_release_all_releases_held_keys(fake_input):
+    """release_all 放開腳本按住的所有鍵（包括自動補按的 Shift）。"""
     _sent, down = fake_input
     keyboard.key_down("ctrl")
     keyboard.key_down("A")  # 自動補按 Shift

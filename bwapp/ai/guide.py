@@ -188,6 +188,7 @@ def _heading_names(heading: str) -> tuple[str, ...]:
 
 
 def sections() -> tuple[Section, ...]:
+    """REFERENCE.md 拆成的各章；檔案修改時間當作快取鍵，文件改了會自動重新讀取。讀不到檔案時回傳空的。"""
     path = reference_path()
     try:
         return _load_sections(str(path), path.stat().st_mtime)

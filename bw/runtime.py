@@ -95,11 +95,13 @@ def checkpoint() -> None:
     - 暫停中：原地等待，直到恢復或被要求停止。
     所有 bw API 都會自動呼叫，腳本裡如果有很長的純計算迴圈，也可以自己呼叫。
     """
+    # 沒有 Runner（直接用 python 執行腳本）：沒有停止／暫停可言
     if _stop_event is None:
         return
     if _stop_event.is_set():
         raise ScriptStopped()
     if _pause_event is not None and _pause_event.is_set():
+        # 暫停中：每 0.05 秒看一次是否恢復；暫停時也要能按停止
         while _pause_event.is_set():
             if _stop_event.is_set():
                 raise ScriptStopped()
@@ -117,9 +119,11 @@ def sleep(seconds: float) -> None:
     checkpoint()
     remaining = max(0.0, float(seconds))
     while remaining > 0:
+        # 切成很多 0.02 秒的小段睡，每段之間檢查停止／暫停
         step = min(_SLICE, remaining)
         start = time.perf_counter()
         time.sleep(step)
+        # 扣掉「實際」睡了多久（time.sleep 可能睡得比要求的久一點），累計誤差才不會變大
         remaining -= time.perf_counter() - start
         # checkpoint 內如果暫停會等待，等待時間不會被扣掉（因為上面已經算完了）
         checkpoint()
@@ -136,6 +140,7 @@ def log(*args: object, level: str = "info", sep: str = " ") -> None:
 
     level 可以是 "debug"、"info"、"warning"、"error"。
     """
+    # 用法跟 print 一樣：多個參數用 sep 串起來
     text = sep.join(str(a) for a in args)
     if _log_sink is not None:
         _log_sink(level, text)

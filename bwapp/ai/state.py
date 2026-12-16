@@ -71,6 +71,7 @@ def files_hash(files: dict[str, bytes]) -> str:
 
 
 def folder_hash(folder: Path) -> str:
+    """腳本資料夾裡所有 .py 檔的雜湊值，用來判斷內容和確認過的版本一不一樣。"""
     return files_hash(python_files(folder))
 
 
@@ -78,6 +79,7 @@ class AiState:
     """ai_state.json 與 ai_approved\\ 的讀寫。每次查詢都重新讀檔：GUI 與命令列可能同時在用。"""
 
     def __init__(self, root: str | Path):
+        """root：腳本資料夾；紀錄檔與確認過的版本都放在它的上一層（AI 改不到）。"""
         self.root = Path(root)
         self.path = state_path(root)
         self.approved_root = approved_dir(root)
@@ -87,6 +89,7 @@ class AiState:
     # 檔案
     # -----------------------------------------------------------------------
     def _load(self) -> dict[str, dict[str, Any]]:
+        """讀出 {腳本名稱: 紀錄}；檔案不存在或壞掉時當作沒有任何紀錄（最多就是不會要求確認）。"""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -97,6 +100,7 @@ class AiState:
         return {str(k): v for k, v in scripts.items() if isinstance(v, dict)}
 
     def _save(self, scripts: dict[str, dict[str, Any]]) -> None:
+        """寫回紀錄檔。"""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps({"version": STATE_VERSION, "scripts": scripts}, ensure_ascii=False, indent=2),
@@ -174,6 +178,7 @@ class AiState:
             return None
         folder = self.approved_root / name
         if not folder.is_dir():
+            # 有紀錄卻沒有資料夾：AI 新建的腳本（None）；完全沒紀錄：從來沒被 AI 改過（空的）
             return None if entry is not None else {}
         return python_files(folder)
 
@@ -188,6 +193,7 @@ class AiState:
     # 腳本改名、刪除
     # -----------------------------------------------------------------------
     def rename(self, old: str, new: str) -> None:
+        """腳本改名時，紀錄與確認過的版本跟著改名。"""
         scripts = self._load()
         if old in scripts:
             scripts[new] = scripts.pop(old)
@@ -198,6 +204,7 @@ class AiState:
             source.rename(self.approved_root / new)
 
     def forget(self, name: str) -> None:
+        """腳本被刪除（或被匯入的腳本取代）時，清掉它的紀錄與確認過的版本。"""
         scripts = self._load()
         if scripts.pop(name, None) is not None:
             self._save(scripts)

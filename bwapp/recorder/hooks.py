@@ -58,6 +58,7 @@ class InputRecorder:
     """
 
     def __init__(self, ignore_injected: bool = True, ignore_own_windows: bool = True, snapshots: bool = True):
+        """建立錄製器（還沒開始錄）；參數說明見類別說明。"""
         self.ignore_injected = ignore_injected
         self.ignore_own_windows = ignore_own_windows
         self._snapshotter = Snapshotter() if snapshots else None
@@ -82,14 +83,17 @@ class InputRecorder:
     # -----------------------------------------------------------------------
     @property
     def is_recording(self) -> bool:
+        """是否正在錄製（勾子執行緒在跑）。"""
         return self._thread is not None
 
     @property
     def is_paused(self) -> bool:
+        """是否暫停中。"""
         return self._paused
 
     @property
     def event_count(self) -> int:
+        """目前錄到幾個事件。"""
         return len(self._events)
 
     @property
@@ -98,6 +102,10 @@ class InputRecorder:
         return time.perf_counter() - self._t0 if self.is_recording else 0.0
 
     def start(self) -> None:
+        """
+        開始錄製：記下系統設定（Caps Lock、雙擊時間與範圍、拖曳門檻，產生程式碼時要用），
+        再開一個執行緒安裝鍵盤滑鼠勾子。勾子裝不上時（等最多 5 秒）把錯誤丟回給呼叫的人。
+        """
         if self._thread is not None:
             raise RuntimeError("已經在錄製中")
         self._events = []
@@ -182,12 +190,14 @@ class InputRecorder:
 
     @staticmethod
     def _pid_of(hwnd: int) -> int:
+        """視窗所屬的行程 ID。"""
         pid = wintypes.DWORD()
         w32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         return pid.value
 
     # 以下兩個回呼由 Windows 在勾子執行緒中呼叫，必須盡快返回，而且不能丟出例外
     def _on_keyboard(self, code: int, wparam: int, lparam: int) -> int:
+        """鍵盤勾子：記下按鍵事件（略過程式模擬的、以及在本程式視窗上的按鍵），一定要把事件傳下去。"""
         try:
             if code == w32.HC_ACTION and not self._paused:
                 info = ctypes.cast(lparam, ctypes.POINTER(w32.KBDLLHOOKSTRUCT)).contents
@@ -204,6 +214,7 @@ class InputRecorder:
         return w32.CallNextHookEx(None, code, wparam, lparam)
 
     def _on_mouse(self, code: int, wparam: int, lparam: int) -> int:
+        """滑鼠勾子：略過程式模擬的輸入，其他交給 _record_mouse，一定要把事件傳下去。"""
         try:
             if code == w32.HC_ACTION and not self._paused:
                 info = ctypes.cast(lparam, ctypes.POINTER(w32.MSLLHOOKSTRUCT)).contents
@@ -214,6 +225,10 @@ class InputRecorder:
         return w32.CallNextHookEx(None, code, wparam, lparam)
 
     def _record_mouse(self, message: int, info: w32.MSLLHOOKSTRUCT) -> None:
+        """
+        把一個滑鼠訊息轉成事件記下來：移動要抽樣（每 MOVE_INTERVAL 秒最多一個），
+        按下滑鼠鍵時順便要求截下附近的畫面（給「點在文字上」的判斷用）。
+        """
         t = self._now()
         x, y = info.pt.x, info.pt.y
         if message == w32.WM_MOUSEMOVE:

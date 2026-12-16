@@ -13,7 +13,9 @@ from bwapp.library import ScriptLibrary, load_meta
 
 
 class FakeContext:
+    """代替主視窗的假環境：真的腳本庫與 AI 紀錄，但編輯器狀態、寫入通知與日誌只記在清單裡給測試檢查。"""
     def __init__(self, root):
+        """root：腳本資料夾（在 tmp_path 裡）。"""
         self.library = ScriptLibrary(root)
         self.state = AiState(root)    # 真的「AI 改過」紀錄（ai_state.json 在 tmp_path 裡）
         self.editor = {}             # 腳本名稱 → "dirty"／"open"
@@ -30,6 +32,7 @@ class FakeContext:
         return self.editor.get(name)
 
     def script_written(self, name, file, created, meta_changed):
+        """AI 寫入檔案後的通知：記下來，.py 檔另外記為「AI 改過」。"""
         self.written.append((name, file, created, meta_changed))
         if file.endswith(".py"):
             self.state.after_write(name, self.library.get(name).folder, "測試 AI")
@@ -40,6 +43,7 @@ class FakeContext:
 
 @pytest.fixture
 def ctx(tmp_path):
+    """空的腳本庫加上假環境。"""
     root = tmp_path / "scripts"
     root.mkdir()
     return FakeContext(root)
@@ -55,6 +59,7 @@ def ok(result):
 
 
 def error_text(result):
+    """確認結果是錯誤（而且沒有 structuredContent），回傳錯誤訊息。"""
     assert result["isError"]
     assert "structuredContent" not in result
     return result["content"][0]["text"]
@@ -78,6 +83,7 @@ def test_list_tools_levels():
 
 
 def test_unknown_or_hidden_tool(ctx):
+    """不存在的工具、或權限等級不夠的工具，都當成「沒有這個工具」。"""
     with pytest.raises(tools.ToolNotFoundError):
         call(ctx, "delete_everything")
     with pytest.raises(tools.ToolNotFoundError):
@@ -85,6 +91,7 @@ def test_unknown_or_hidden_tool(ctx):
 
 
 def test_argument_validation(ctx):
+    """參數缺少、拼錯、型態不對時，回傳看得懂的錯誤。"""
     assert "缺少參數 name" in error_text(call(ctx, "read_script", {}))
     assert "沒有這些參數：nmae" in error_text(call(ctx, "read_script", {"nmae": "x"}))
     assert "要是 string" in error_text(call(ctx, "read_script", {"name": 3}))
@@ -110,6 +117,7 @@ def test_write_creates_script_and_checks(ctx):
 
 
 def test_overwrite_is_backed_up(ctx, monkeypatch):
+    """覆寫前先備份到腳本資料夾外面，只保留最新的 HISTORY_KEEP 份。"""
     monkeypatch.setattr(tools, "HISTORY_KEEP", 2)
     ok(call(ctx, "write_script", {"name": "a", "code": "v1\n"}))
     backups = [ok(call(ctx, "write_script", {"name": "a", "code": f"v{i}\n"}))["backup"] for i in range(2, 5)]
@@ -123,6 +131,7 @@ def test_overwrite_is_backed_up(ctx, monkeypatch):
 
 
 def test_write_other_files(ctx):
+    """可以寫入其他檔案（要先有 main.py），非 .py 檔不做檢查。"""
     assert "請先用 file=main.py 建立腳本" in error_text(
         call(ctx, "write_script", {"name": "new", "file": "data.txt", "code": "x"}))
     ok(call(ctx, "write_script", {"name": "new", "code": "from bw import *\n"}))
@@ -159,6 +168,7 @@ def test_bad_script_names(ctx, name):
 
 
 def test_link_out_of_script_folder_is_rejected(ctx, tmp_path):
+    """透過目錄連接（junction）指到腳本資料夾外面的路徑：讀寫都拒絕。"""
     ok(call(ctx, "write_script", {"name": "s", "code": "pass\n"}))
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -175,6 +185,7 @@ def test_link_out_of_script_folder_is_rejected(ctx, tmp_path):
 
 
 def test_read_script(ctx):
+    """read_script 回傳原始內容與行數；編輯器有未存修改時加上提示；找不到腳本時說明。"""
     ctx.library.create("r", code="from bw import *\nlog('嗨')\n")
     result = call(ctx, "read_script", {"name": "r"})
     data = ok(result)
@@ -188,12 +199,14 @@ def test_read_script(ctx):
 
 
 def test_read_old_encoding(ctx):
+    """舊的 Big5（系統編碼）腳本也能讀，換行統一成 \\n。"""
     info = ctx.library.create("big5")
     info.main_file.write_bytes("log('中文')\r\n".encode("mbcs"))
     assert ok(call(ctx, "read_script", {"name": "big5"}))["content"] == "log('中文')\n"
 
 
 def test_refuse_when_editor_has_unsaved_changes(ctx):
+    """編輯器裡有沒存的修改時不能改 main.py（避免蓋掉使用者的修改）；其他檔案、沒有修改時可以。"""
     ctx.library.create("e", code="a = 1\n")
     ctx.editor["e"] = "dirty"
     assert "還沒有存檔" in error_text(call(ctx, "write_script", {"name": "e", "code": "b = 2\n"}))
@@ -207,6 +220,7 @@ def test_refuse_when_editor_has_unsaved_changes(ctx):
 
 
 def test_edit_script(ctx):
+    """edit_script：找不到、出現多次、空白的 old_text 都回報錯誤；換行不同也找得到；replace_all 全部取代。"""
     ctx.library.create("ed", code="x = 1\ny = 1\nx = 1\n")
     assert "找不到 old_text" in error_text(call(ctx, "edit_script", {"name": "ed", "old_text": "z", "new_text": ""}))
     assert "出現了 2 次" in error_text(call(ctx, "edit_script", {"name": "ed", "old_text": "x = 1", "new_text": "x"}))
@@ -222,6 +236,7 @@ def test_edit_script(ctx):
 
 
 def test_list_scripts(ctx):
+    """list_scripts 依名稱排序，並附上排程數量與修改時間。"""
     ctx.library.create("b")
     ctx.library.create("a")
     data = ok(call(ctx, "list_scripts"))
@@ -230,6 +245,7 @@ def test_list_scripts(ctx):
 
 
 def test_environment(ctx):
+    """get_environment 回報螢幕、可用的套件、權限與腳本資料夾。"""
     data = ok(call(ctx, "get_environment"))
     assert data["monitors"] and any(m["primary"] for m in data["monitors"])
     assert all(m["width"] > 0 for m in data["monitors"])
@@ -246,6 +262,7 @@ def _messages(source, folder=None):
 
 
 def test_checker_finds_problems():
+    """檢查器找得到語法錯誤、少了 from bw import *、拼錯的指令、不存在的模組，以及常見的壞習慣。"""
     assert checker.check_source("from bw import *\nclick(1, 2)\nsleep(1)\n") == {"ok": True, "problems": []}
     assert _messages("def f(:\n")[0][1:] == ("error", "語法錯誤：invalid syntax")
     assert "return" in _messages("return 1\n")[0][2] or "語法錯誤" in _messages("return 1\n")[0][2]
@@ -258,6 +275,7 @@ def test_checker_finds_problems():
 
 
 def test_checker_knows_defined_names():
+    """各種定義名稱的寫法（import、函式參數、global、例外、with、match……）都不會被誤判成未定義。"""
     source = (
         "from bw import *\n"
         "import os.path\n"
@@ -275,6 +293,7 @@ def test_checker_knows_defined_names():
 
 
 def test_checker_other_star_import_and_local_modules(tmp_path):
+    """其他模組的 import * 不檢查名稱；腳本資料夾與 libs 裡的模組算存在。"""
     assert checker.check_source("from os.path import *\nprint(join('a', 'b'), whatever)\n")["ok"]
     (tmp_path / "helper.py").write_text("x = 1\n")
     (tmp_path / "libs" / "extra").mkdir(parents=True)
@@ -283,6 +302,7 @@ def test_checker_other_star_import_and_local_modules(tmp_path):
 
 
 def test_check_script_tool(ctx):
+    """check_script 可以檢查腳本或一段程式碼（只能給其中一個），只能檢查 .py 檔。"""
     ctx.library.create("c", code="from bw import *\nclik()\n")
     data = ok(call(ctx, "check_script", {"name": "c"}))
     assert data["source"] == "c/main.py" and not data["ok"]
@@ -314,6 +334,7 @@ def test_guide_without_topic(ctx):
     ("背景滑鼠", "11.6 背景滑鼠"),
 ])
 def test_guide_topics(ctx, topic, heading_part):
+    """get_guide 每個主題都找得到對應的章節，而且長度不超過上限。"""
     data = ok(call(ctx, "get_guide", {"topic": topic}))
     assert any(heading_part in h for h in data["sections"]), data["sections"]
     assert len(data["text"]) <= guide.MAX_SECTION_CHARS + 100
@@ -357,12 +378,14 @@ def test_checker_does_not_guess_wildly(name):
 
 
 def test_suggest_name_and_edit_distance():
+    """編輯距離（相鄰對調算 1 步、超過上限提早結束）與拼錯時建議的名稱。"""
     assert checker._edit_distance("lgo", "log", 1) == 1          # 相鄰對調算 1 步
     assert checker._edit_distance("abc", "xyz", 1) == 2          # 超過上限就回傳 limit + 1
     assert checker.suggest_name("clik", {"click", "clock"}) == "click"   # 同距離時選相似度高的
 
 
 def test_descriptions_say_whether_files_change():
+    """每個工具的說明最後都寫明會不會改檔案、有什麼實際影響。"""
     for tool in tools.TOOLS.values():
         text = tool.definition()["description"]
         if tool.effect is not None:
@@ -382,6 +405,7 @@ def test_descriptions_say_whether_files_change():
 
 
 def test_write_script_title_rules(ctx):
+    """write_script 的標題與說明：省略時保留，空字串時重設。"""
     ok(call(ctx, "write_script", {"name": "t", "code": "x = 1\n", "title": "標題", "description": "說明"}))
     ok(call(ctx, "write_script", {"name": "t", "code": "x = 2\n"}))              # 省略：保留
     info = ctx.library.get("t")
@@ -392,6 +416,7 @@ def test_write_script_title_rules(ctx):
 
 
 def test_edit_script_reports_changes(ctx):
+    """edit_script 回報改了哪幾行，並附上含前後文的預覽。"""
     ctx.library.create("p", code="".join(f"line{n} = {n}\n" for n in range(1, 11)))
     result = call(ctx, "edit_script", {"name": "p", "old_text": "line5 = 5\n", "new_text": "a = 1\nb = 2\n"})
     data = ok(result)

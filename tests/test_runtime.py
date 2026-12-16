@@ -10,6 +10,7 @@ from bw import runtime
 
 @pytest.fixture
 def events():
+    """安裝停止／暫停事件與日誌收集，測試完還原成沒有 Runner 的狀態。"""
     stop, pause = threading.Event(), threading.Event()
     logs = []
     runtime.install(stop, pause, lambda level, text: logs.append((level, text)))
@@ -23,12 +24,14 @@ def test_checkpoint_without_runner_does_nothing():
 
 
 def test_sleep_duration(events):
+    """sleep 等待的時間正確。"""
     start = time.perf_counter()
     runtime.sleep(0.2)
     assert 0.18 <= time.perf_counter() - start < 0.5
 
 
 def test_stop_interrupts_sleep(events):
+    """停止時 sleep 馬上中斷，丟出 ScriptStopped。"""
     stop, _, _ = events
     threading.Timer(0.1, stop.set).start()
     start = time.perf_counter()
@@ -38,6 +41,7 @@ def test_stop_interrupts_sleep(events):
 
 
 def test_script_stopped_not_caught_by_except_exception(events):
+    """ScriptStopped 不是 Exception 的子類別，腳本的 except Exception 攔不到。"""
     stop, _, _ = events
     stop.set()
     with pytest.raises(runtime.ScriptStopped):
@@ -48,6 +52,7 @@ def test_script_stopped_not_caught_by_except_exception(events):
 
 
 def test_pause_time_not_counted(events):
+    """暫停的時間不算在 sleep 的時間裡。"""
     _, pause, _ = events
     pause.set()
     threading.Timer(0.3, pause.clear).start()
@@ -58,12 +63,14 @@ def test_pause_time_not_counted(events):
 
 
 def test_log_goes_to_sink(events):
+    """log() 的內容（多個參數用空白連接）送到日誌收集函式。"""
     _, _, logs = events
     runtime.log("a", 1, level="warning")
     assert logs == [("warning", "a 1")]
 
 
 def test_cleanup_handlers_run_even_if_one_fails():
+    """結束時的清理函式：其中一個出錯，其他的仍然會執行。"""
     called = []
 
     def bad():

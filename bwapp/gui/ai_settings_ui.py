@@ -54,7 +54,13 @@ def claude_code_command(root) -> str:
 
 
 class AiSettingsDialog(QDialog):
+    """
+    AI 接口設定對話框：上面是開關與權限，中間是要貼到 AI 工具的設定，下面是連線狀態與紀錄、備份的捷徑。
+
+    勾選框的變更要按「確定」才生效；關閉確認、允許看畫面這兩個比較危險的選項會再問一次。
+    """
     def __init__(self, service: AiService, parent: QWidget | None = None):
+        """service：AI 服務（讀取目前設定、按確定時寫回）。"""
         super().__init__(parent)
         self.service = service
         root = service.window.library.root
@@ -139,6 +145,7 @@ class AiSettingsDialog(QDialog):
         self._update_status()
 
     def _config_tab(self, text: str, hint: str) -> QWidget:
+        """建立一個「說明 + 唯讀文字框 + 複製按鈕」的分頁，顯示要貼到 AI 工具的設定。"""
         page = QWidget()
         page_layout = QVBoxLayout(page)
         label = QLabel(hint)
@@ -155,6 +162,7 @@ class AiSettingsDialog(QDialog):
         return page
 
     def _copy(self, text: str, button: QPushButton) -> None:
+        """複製到剪貼簿，按鈕文字改成「已複製」讓使用者知道成功了。"""
         QGuiApplication.clipboard().setText(text)
         button.setText("已複製")
 
@@ -168,6 +176,7 @@ class AiSettingsDialog(QDialog):
         subprocess.Popen(["explorer", str(folder)])
 
     def _update_status(self) -> None:
+        """顯示目前連著的 AI 工具（或已暫停）；沒有連線時「中斷」按鈕不能按。"""
         sessions = self.service.sessions
         if self.service.paused:
             self.status_label.setText("AI 連線已暫停（狀態列的「AI 已暫停」→「恢復 AI 連線」）。")
@@ -179,12 +188,14 @@ class AiSettingsDialog(QDialog):
         self.disconnect_button.setEnabled(bool(sessions))
 
     def _update_boxes(self, *_args) -> None:
+        """AI 接口沒開時，底下的權限選項都變灰色（開了才有意義）。"""
         enabled = self.enabled_box.isChecked()
         self.run_box.setEnabled(enabled)
         self.confirm_box.setEnabled(enabled)
         self.screen_box.setEnabled(enabled)
 
     def accept(self) -> None:
+        """按「確定」：危險的變更先再確認一次，再把所有選項交給 AiService 儲存。"""
         if not self.confirm_box.isChecked() and self.service.confirm_required:
             answer = QMessageBox.warning(
                 self, "關閉確認",

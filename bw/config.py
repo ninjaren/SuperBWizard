@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 @dataclass
 class Config:
+    """所有可調整的設定值。每個欄位上方的註解說明用途與單位；修改後立刻對之後的操作生效。"""
     # 滑鼠鍵按下與放開之間的間隔（秒）。太短的話有些程式會認不出點擊。
     click_delay: float = 0.03
     # 雙擊兩次點擊之間的間隔（秒），必須小於系統的雙擊判定時間（預設 0.5 秒）

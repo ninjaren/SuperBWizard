@@ -30,7 +30,14 @@ class HotkeyError(Exception):
 
 
 class HotkeyManager:
+    """
+    全域熱鍵：在任何程式裡按都有效（用 RegisterHotKey）。
+
+    Windows 的熱鍵綁在註冊它的執行緒上，所以用一個專用執行緒註冊並跑訊息迴圈；
+    熱鍵被按下時，回呼函式也在那個執行緒裡執行。
+    """
     def __init__(self) -> None:
+        """建立管理器；先用 register() 登記熱鍵，再呼叫 start()。"""
         self._bindings: list[tuple[str, int, int, Callable[[], None]]] = []
         self._thread: threading.Thread | None = None
         self._thread_id = 0

@@ -61,6 +61,7 @@ class TrayIcon(QSystemTrayIcon):
     """
 
     def __init__(self, show_window, actions: list[QAction | None], parent: QWidget | None = None):
+        """建立圖示與右鍵選單：第一項是粗體的「顯示 Button Wizard」，接著是主視窗傳進來的動作。"""
         super().__init__(app_icon(), parent)
         self._show_window = show_window
         menu = QMenu(parent)
@@ -78,6 +79,7 @@ class TrayIcon(QSystemTrayIcon):
         self.setToolTip("Button Wizard")
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        """使用者按了系統匣圖示。"""
         # 左鍵按一下或按兩下都叫出主視窗；右鍵由 Qt 自動顯示選單
         if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self._show_window()

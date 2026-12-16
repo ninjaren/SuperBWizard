@@ -57,10 +57,12 @@ def _decode(data: bytes) -> list[str]:
 
 
 def _file_order(rel: str) -> tuple[int, str]:
+    """排序用的鍵：main.py 放最前面，其他檔案依路徑排序。"""
     return (0 if rel == "main.py" else 1, rel)       # main.py 放最前面
 
 
 def _line(prefix: str, text: str, color: str | None) -> str:
+    """差異裡的一行 HTML：前綴（行號或 +／-）加上內容，可以加背景色；空行用 &nbsp; 撐住高度。"""
     style = f' style="background:{color}"' if color else ""
     return f"<div{style}>{html.escape(prefix + text) or '&nbsp;'}</div>"
 
@@ -91,6 +93,7 @@ def diff_html(old: dict[str, bytes] | None, new: dict[str, bytes]) -> tuple[str,
             continue
         parts.append(f"<h3>{html.escape(rel)}</h3>")
         rows: list[str] = []
+        # autojunk=False：不要把常出現的行（空行、縮排）當成雜訊忽略，程式碼的差異才會準確
         matcher = difflib.SequenceMatcher(None, _decode(before), new_lines, autojunk=False)
         for group in matcher.get_grouped_opcodes(3):          # 改到的地方，上下各多顯示 3 行
             first = group[0]
@@ -118,6 +121,7 @@ def code_html(code: str) -> str:
 def schedules_html(old: list[Schedule], new: list[Schedule]) -> str:
     """排程的「原本」與「改成」，用好讀的文字列出來。"""
     def items(schedules: list[Schedule]) -> str:
+        """把一組排程列成 HTML 清單項目：白話說明、執行方式、是否停用。"""
         if not schedules:
             return "<li>（沒有排程）</li>"
         rows = []
@@ -143,6 +147,11 @@ class ConfirmDialog(QDialog):
     def __init__(self, parent: QWidget | None, *, title: str, heading: str, detail: str, body: str,
                  accept_text: str = "執行", reject_text: str = "不要執行", trust_option: bool = False,
                  timeout: int | None = None):
+        """
+        title／heading／detail：視窗標題、粗體標題、說明文字；body：要讓使用者看的內容（HTML）。
+        accept_text／reject_text：兩個按鈕的文字；trust_option：顯示「接下來都不用問」勾選框；
+        timeout：幾秒沒回答就自動選「不要執行」（None = 一直等）。
+        """
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -196,6 +205,7 @@ class ConfirmDialog(QDialog):
 
     @property
     def trust_checked(self) -> bool:
+        """使用者有沒有勾「這個 AI 連線接下來都不用再問」。"""
         return self.trust_box is not None and self.trust_box.isChecked()
 
     def present(self) -> None:
@@ -206,6 +216,7 @@ class ConfirmDialog(QDialog):
         QApplication.alert(self, 0)
 
     def _tick(self) -> None:
+        """每秒倒數一次；時間到就當作使用者選「不要執行」，並記下是逾時（回給 AI 的原因不同）。"""
         if self._remaining is None:
             return
         self._remaining -= 1
@@ -216,10 +227,12 @@ class ConfirmDialog(QDialog):
         self._show_remaining()
 
     def _show_remaining(self) -> None:
+        """更新倒數文字（分:秒）。"""
         minutes, seconds = divmod(max(0, self._remaining or 0), 60)
         self.countdown.setText(f"沒有回答的話，{minutes}:{seconds:02d} 後自動選「不要執行」")
 
     def done(self, result: int) -> None:
+        """對話框關閉（不論按哪個按鈕或逾時）時停止倒數計時。"""
         self._timer.stop()
         super().done(result)
 
@@ -235,6 +248,7 @@ def list_backups(root: Path, name: str) -> list[tuple[str, dt.datetime | None, l
     result = []
     for folder in sorted((p for p in base.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True):
         try:
+            # 備份資料夾的名稱是「年月日-時分秒-毫秒」，前 15 個字就是日期與時間
             when = dt.datetime.strptime(folder.name[:15], "%Y%m%d-%H%M%S")
         except ValueError:
             when = None
@@ -249,6 +263,7 @@ class RestoreDialog(QDialog):
     """選一份備份、看它和現在的差異，按「還原」把那個檔案換回去（現在的內容會先備份起來）。"""
 
     def __init__(self, parent: QWidget | None, root: Path, name: str, folder: Path):
+        """root：腳本資料夾；name：腳本名稱；folder：腳本自己的資料夾。左邊列出每一份備份的每個檔案，右邊顯示差異。"""
         super().__init__(parent)
         self.setWindowTitle(f"還原 AI 的修改：{name}")
         self.resize(820, 600)
@@ -292,10 +307,12 @@ class RestoreDialog(QDialog):
             self.restore_button.setEnabled(False)
 
     def _selected(self) -> tuple[str, str] | None:
+        """目前選取的 (備份資料夾名稱, 檔案相對路徑)；沒有選取時回傳 None。"""
         item = self.list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _show(self, *_args) -> None:
+        """顯示選取的備份和現在檔案的差異。"""
         selected = self._selected()
         if selected is None:
             return
@@ -308,6 +325,7 @@ class RestoreDialog(QDialog):
         self.body.setHtml(body)
 
     def _restore(self) -> None:
+        """把選取的檔案換回備份的內容；換之前把現在的內容也備份起來，還原這件事本身也能反悔。"""
         selected = self._selected()
         if selected is None:
             return

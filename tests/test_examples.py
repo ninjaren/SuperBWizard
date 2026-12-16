@@ -32,6 +32,7 @@ def test_meta(name):
 
 @pytest.mark.parametrize("name", EXAMPLES)
 def test_code_is_valid_and_uses_known_names(name):
+    """範例腳本語法正確，而且用到的名稱都有定義（內建、bw 的指令，或腳本自己定義的），拼錯會被抓出來。"""
     tree = ast.parse((SCRIPTS / name / "main.py").read_text(encoding="utf-8"))
     defined = set(dir(builtins)) | set(bw.__all__)
     for node in ast.walk(tree):

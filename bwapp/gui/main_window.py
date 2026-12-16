@@ -108,6 +108,7 @@ class RunRequest:
 
     @property
     def unattended(self) -> bool:
+        """是不是「沒人看著」的執行（排程、其他程式）：這種執行不能跳確認對話框等人回答。"""
         return self.source in ("schedule", "external")
 
 
@@ -131,6 +132,12 @@ def _format_stamp(text: Any) -> str:
 
 
 class MainWindow(QMainWindow):
+    """
+    主視窗：左邊腳本清單、右邊編輯器與日誌，加上選單、工具列、狀態列與系統匣。
+
+    同時也是整個程式的「指揮中心」：管理執行佇列（同一時間只執行一個腳本）、排程、熱鍵、
+    錄製器、抓取工具，並替 AI 接口（self.ai）執行腳本、確認修改。
+    """
     def __init__(
         self,
         library: ScriptLibrary,
@@ -139,6 +146,10 @@ class MainWindow(QMainWindow):
         parent: QWidget | None = None,
         enable_tray: bool = True,
     ):
+        """
+        library：腳本庫；settings：設定檔（settings.ini）；enable_hotkeys／enable_tray：測試時關掉，
+        避免搶走真正的 F10 熱鍵、在系統匣多出圖示。
+        """
         super().__init__(parent)
         self.library = library
         self.settings = settings
@@ -242,10 +253,12 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.cursor_label)
 
     def _icon(self, standard: QStyle.StandardPixmap) -> QIcon:
+        """取得 Qt 內建的標準圖示（不用另外附圖檔）。"""
         return self.style().standardIcon(standard)
 
     def _action(self, text: str, slot, shortcut: str | None = None,
                 icon: QStyle.StandardPixmap | None = None, tip: str | None = None) -> QAction:
+        """建立一個選單／工具列共用的動作：文字、要呼叫的函式、快捷鍵、圖示與說明。"""
         act = QAction(text, self)
         if icon is not None:
             act.setIcon(self._icon(icon))
@@ -258,6 +271,7 @@ class MainWindow(QMainWindow):
         return act
 
     def _build_actions(self) -> None:
+        """建立所有動作（新增、執行、停止、抓座標、錄製、排程……），選單、工具列、右鍵選單都共用這些動作。"""
         icons = QStyle.StandardPixmap
         self.act_new = self._action("新增腳本", self.new_script, "Ctrl+N", icons.SP_FileIcon, "建立一個新腳本")
         self.act_save = self._action("儲存", self.save_current, "Ctrl+S", icons.SP_DialogSaveButton,
@@ -323,6 +337,7 @@ class MainWindow(QMainWindow):
                                            "從 AI 修改前的備份還原檔案")
 
     def _build_menus_and_toolbar(self) -> None:
+        """把動作放進選單列與工具列。"""
         menu_file = self.menuBar().addMenu("檔案(&F)")
         for act in (self.act_new, self.act_save, None, self.act_rename, self.act_delete,
                     self.act_open_folder, self.act_refresh, None, self.act_import, self.act_export, None,
@@ -381,12 +396,14 @@ class MainWindow(QMainWindow):
             bar.addWidget(box)
 
     def _build_insert_menu(self) -> QMenu:
+        """「插入指令」選單：依分類列出常用程式碼片段（見 snippets.py），點了就插入編輯器。"""
         menu = QMenu("插入指令", self)
         for category, items in SNIPPETS:
             sub = menu.addMenu(category)
             for label, code in items:
                 act = sub.addAction(label)
                 act.setToolTip(code)
+                # c=code：把這一圈的程式碼「凍結」在 lambda 裡，否則所有選項都會插入最後一段
                 act.triggered.connect(lambda _=False, c=code: self.insert_code(c))
             sub.setToolTipsVisible(True)
         return menu
@@ -395,6 +412,7 @@ class MainWindow(QMainWindow):
     # 設定
     # =======================================================================
     def _restore_settings(self) -> None:
+        """還原上次的視窗位置、分隔線位置與各個勾選選項。"""
         s = self.settings
         geometry = s.value("window/geometry")
         if geometry is not None:
@@ -412,6 +430,7 @@ class MainWindow(QMainWindow):
         self.act_pause_schedules.blockSignals(False)
 
     def _save_settings(self) -> None:
+        """把視窗狀態與選項寫回 settings.ini（關閉程式時呼叫）。"""
         s = self.settings
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/main_splitter", self.main_splitter.saveState())
@@ -424,6 +443,7 @@ class MainWindow(QMainWindow):
         s.sync()
 
     def _start_hotkeys(self) -> None:
+        """註冊全域熱鍵（預設 F10 執行／停止、F9 暫停）。被其他程式佔用時，退而改用只在本視窗有效的快捷鍵。"""
         run_key, pause_key = self._hotkey_names()
         try:
             self.hotkeys.start(run_key, pause_key)
@@ -479,6 +499,7 @@ class MainWindow(QMainWindow):
             self._load_script(None)
 
     def _item_for(self, name: str) -> QListWidgetItem | None:
+        """找出清單中代表這個腳本的項目；找不到回傳 None。"""
         for i in range(self.script_list.count()):
             item = self.script_list.item(i)
             if item.data(Qt.ItemDataRole.UserRole) == name:
@@ -494,6 +515,7 @@ class MainWindow(QMainWindow):
             is_running = running is not None and running.parent.name == name
             scheduled = bool(item.data(Qt.ItemDataRole.UserRole + 1))
             unreviewed = bool(item.data(Qt.ItemDataRole.UserRole + 2))
+            # 名稱前的小圖示：▶ 執行中、🤖 AI 改過還沒確認、⏰ 有啟用的排程
             item.setText(("▶ " if is_running else "") + ("🤖 " if unreviewed else "")
                          + ("⏰ " if scheduled else "") + name)
             font = item.font()
@@ -501,6 +523,7 @@ class MainWindow(QMainWindow):
             item.setFont(font)
 
     def _on_script_selected(self, item: QListWidgetItem | None, previous: QListWidgetItem | None) -> None:
+        """使用者在清單選了別的腳本：有沒存的修改先詢問，取消的話選取回原本的項目。"""
         name = item.data(Qt.ItemDataRole.UserRole) if item else None
         if self.current and name == self.current.name:
             return
@@ -513,6 +536,7 @@ class MainWindow(QMainWindow):
         self._load_script(self.library.get(name) if name else None)
 
     def _load_script(self, info: ScriptInfo | None) -> None:
+        """把腳本載入編輯器（None = 清空並設成唯讀），清掉執行行、錯誤行的標示。"""
         self.current = info
         self.editor.set_exec_line(0)
         self.editor.set_error_line(0)
@@ -527,6 +551,7 @@ class MainWindow(QMainWindow):
         self._update_run_state()
 
     def _show_script_menu(self, pos) -> None:
+        """腳本清單的右鍵選單：在腳本上按右鍵時多出執行、排程、AI 修改、改名、刪除等項目。"""
         menu = QMenu(self)
         menu.addAction(self.act_new)
         if self.script_list.itemAt(pos) is not None:
@@ -551,6 +576,7 @@ class MainWindow(QMainWindow):
     # 檔案操作
     # =======================================================================
     def _is_dirty(self) -> bool:
+        """編輯器裡有沒有還沒儲存的修改。"""
         return self.current is not None and self.editor.document().isModified()
 
     def _confirm_discard(self) -> bool:
@@ -585,6 +611,7 @@ class MainWindow(QMainWindow):
         return True
 
     def new_script(self) -> None:
+        """新增腳本：詢問名稱（預設是不重複的「新腳本」），建立後選取它。"""
         if not self._confirm_discard():
             return
         name, ok = QInputDialog.getText(self, "新增腳本", "腳本名稱：", text=self._unique_name("新腳本"))
@@ -599,6 +626,7 @@ class MainWindow(QMainWindow):
         self.refresh_scripts(select=info.name)
 
     def _unique_name(self, base: str) -> str:
+        """產生不和現有腳本重複的名稱：新腳本、新腳本2、新腳本3……"""
         existing = {info.name for info in self.library.list()}
         if base not in existing:
             return base
@@ -608,14 +636,17 @@ class MainWindow(QMainWindow):
         return f"{base}{n}"
 
     def _selected_name(self) -> str | None:
+        """清單中目前選取的腳本名稱。"""
         item = self.script_list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _is_script_running(self, name: str) -> bool:
+        """這個腳本是不是正在執行。"""
         path = self.bridge.script_path
         return self.bridge.is_running and path is not None and path.parent.name == name
 
     def rename_script(self) -> None:
+        """重新命名選取的腳本；執行中的不能改。工作排程器的工作、等待佇列、AI 紀錄都跟著換成新名稱。"""
         name = self._selected_name()
         if not name:
             return
@@ -644,6 +675,7 @@ class MainWindow(QMainWindow):
         self.refresh_scripts(select=info.name)
 
     def delete_script(self) -> None:
+        """刪除選取的腳本（移到資源回收筒）。一併刪除它在工作排程器的工作、佇列裡的執行要求與 AI 紀錄。"""
         name = self._selected_name()
         if not name:
             return
@@ -771,6 +803,7 @@ class MainWindow(QMainWindow):
         return True
 
     def open_script_folder(self) -> None:
+        """用檔案總管開啟目前腳本的資料夾（沒有選腳本時開啟整個腳本資料夾）。"""
         folder = self.current.folder if self.current else self.library.root
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)
@@ -779,6 +812,7 @@ class MainWindow(QMainWindow):
     # 執行控制
     # =======================================================================
     def run_script(self) -> None:
+        """執行目前的腳本（工具列的「執行」、F10）：先存檔，再走 _begin（需要時先確認 AI 的修改）。"""
         if self.bridge.is_running:
             return
         if self._confirm_dialogs:
@@ -797,6 +831,7 @@ class MainWindow(QMainWindow):
     def _begin(self, request: RunRequest) -> bool:
         """開始一個執行要求。回傳 True = 已經開始執行，或正在等使用者確認（佇列要等一下）。"""
         run = request.run
+        # run_code 的暫存腳本不在腳本庫裡，直接用 AiRun 帶來的資訊
         info = run.info if run is not None and run.is_code else self.library.get(request.name)
         if info is None:
             self.log.append_line(f"找不到腳本「{request.name}」，{request.reason or ''}沒有執行", "error")
@@ -812,6 +847,10 @@ class MainWindow(QMainWindow):
         return self._launch(request, info)
 
     def _needs_confirm(self, request: RunRequest, info: ScriptInfo) -> bool:
+        """
+        這次執行前要不要先讓使用者確認：使用者關掉確認、或暫時信任這個 AI 連線就不用；
+        AI 給的一段程式一定要；其他看腳本有沒有 AI 改過、還沒確認的內容。
+        """
         if not self.ai.confirm_required:
             return False
         run = request.run
@@ -830,6 +869,7 @@ class MainWindow(QMainWindow):
             self.tray.notify("排程沒有執行", f"「{request.name}」被 AI 改過，請先確認再讓排程執行。", warning=True)
 
     def _launch(self, request: RunRequest, info: ScriptInfo) -> bool:
+        """真正開始執行腳本；是 AI 要求的就記下它的 AiRun，執行過程的訊息才會轉給它。啟動失敗時通知 AI。"""
         if not self._start_script(info, request.reason):
             if request.run is not None:
                 request.run.finish("not_run", message="無法啟動腳本，原因見 Button Wizard 的日誌")
@@ -876,11 +916,17 @@ class MainWindow(QMainWindow):
         dialog.present()
 
     def _run_confirmed(self, request: RunRequest, info: ScriptInfo, dialog: ConfirmDialog, result: int) -> None:
+        """
+        使用者回答了確認對話框：同意就把目前內容記為確認過的版本並執行；不同意（或逾時、被取消）就告訴 AI 原因。
+
+        最後用 singleShot(0) 讓佇列在事件迴圈的下一輪繼續，不在對話框的訊號處理中直接啟動下一個。
+        """
         if dialog in self._confirm_dialogs:
             self._confirm_dialogs.remove(dialog)
         self._dialog_requests.pop(id(dialog), None)
         dialog.deleteLater()
         run = request.run
+        # 使用者按了執行，但 AI 在那之前已經取消了：一樣不執行
         accepted = result == QDialog.DialogCode.Accepted and not (run is not None and run.cancelled)
         if accepted:
             if run is None or not run.is_code:
@@ -906,6 +952,7 @@ class MainWindow(QMainWindow):
     # AI 要求的執行（ai_service.AiRun 呼叫）
     # -----------------------------------------------------------------------
     def queue_ai_run(self, run: AiRun) -> None:
+        """把 AI 要求的執行排進佇列；目前沒有在忙就馬上開始。"""
         request = RunRequest(run.info.name, run.reason, "ai", run)
         self._queue.append(request)
         run.start_clock()                     # 排隊等待的時間也算在時間限制裡
@@ -914,15 +961,18 @@ class MainWindow(QMainWindow):
         self._run_queue()
 
     def drop_ai_run(self, run: AiRun) -> None:
+        """把 AI 要求的執行從佇列移除（逾時或被取消時）。"""
         self._queue = [r for r in self._queue if r.run is not run]
 
     def cancel_ai_confirm(self, run: AiRun) -> None:
+        """AI 取消了呼叫：關閉這次執行還開著的確認對話框（等同選「不要執行」）。"""
         for dialog in list(self._confirm_dialogs):
             request = self._dialog_requests.get(id(dialog))
             if request is not None and request.run is run:
                 dialog.reject()
 
     def ai_stop_script(self) -> dict[str, Any]:
+        """stop_script 工具：停止正在執行的腳本，回報停的是哪一個。"""
         if not self.bridge.is_running:
             return {"stopped": False, "message": "目前沒有腳本在執行"}
         path = self.bridge.script_path
@@ -931,6 +981,7 @@ class MainWindow(QMainWindow):
         return {"stopped": True, "name": name, "message": f"已要求停止「{name}」"}
 
     def ai_status(self) -> dict[str, Any]:
+        """get_status 工具：正在執行什麼、佇列、等使用者回答的對話框、錄製中、排程暫停、還沒確認的腳本、權限。"""
         running = None
         if self.bridge.is_running:
             path = self.bridge.script_path
@@ -961,6 +1012,7 @@ class MainWindow(QMainWindow):
         pending.on_cancel = dialog.reject
 
         def answered(result: int) -> None:
+            """使用者回答了排程確認：同意就套用（並同步工作排程器），把結果交回 AI。"""
             if dialog in self._confirm_dialogs:
                 self._confirm_dialogs.remove(dialog)
             dialog.deleteLater()
@@ -998,6 +1050,7 @@ class MainWindow(QMainWindow):
         return f"🤖 {who} 在 {_format_stamp(entry.get('changed'))} 修改，還沒確認"
 
     def review_ai_changes(self, name: str | None = None) -> None:
+        """右鍵 →「檢視 AI 的修改…」：顯示和確認過的版本的差異；按「標記為已確認」後執行時就不會再問。"""
         name = name or self._selected_name()
         info = self.library.get(name) if name else None
         if info is None:
@@ -1016,6 +1069,7 @@ class MainWindow(QMainWindow):
             self.refresh_scripts()
 
     def restore_ai_changes(self, name: str | None = None) -> None:
+        """右鍵 →「還原 AI 的修改…」：從 ai_history 選一份 AI 修改前的備份換回來（見 RestoreDialog）。"""
         name = name or self._selected_name()
         info = self.library.get(name) if name else None
         if info is None:
@@ -1050,12 +1104,14 @@ class MainWindow(QMainWindow):
             return False
         self._run_reason = reason
         self._update_run_state()
+        # 選了「執行時縮小視窗」：記下是我們縮的，腳本結束時才知道要把視窗叫回來
         if self.act_minimize.isChecked() and self.isVisible() and not self.isMinimized():
             self._minimized_for_run = True
             self.showMinimized()
         return True
 
     def stop_script(self) -> None:
+        """要求正在執行的腳本停止（不會卡住介面；結果由 exit 訊息通知）。"""
         if self.bridge.is_running:
             self.log.append_line("正在停止…", "system")
             self.bridge.stop()
@@ -1071,6 +1127,7 @@ class MainWindow(QMainWindow):
             self.run_script()
 
     def toggle_pause(self) -> None:
+        """F9：錄製中就暫停／繼續錄製；執行中就暫停／繼續腳本。"""
         if self.recorder.is_recording:
             self.recorder.toggle_pause()
             if self._indicator is not None:
@@ -1086,6 +1143,11 @@ class MainWindow(QMainWindow):
                 and self.current.main_file.resolve() == path)
 
     def _on_runner_message(self, msg: RunnerMessage) -> None:
+        """
+        處理執行中腳本送來的訊息（在主執行緒）：
+        log → 日誌；error → 日誌並標示錯誤行；line → 標示執行行；status → 暫停／繼續；
+        exit → 腳本結束：更新介面、需要時把視窗叫回來或用系統匣通知，再執行佇列裡的下一個。
+        """
         if self._active_run is not None:
             self._active_run.on_message(msg)        # AI 要求的執行：收集日誌與錯誤，結束時交回給 AI
         if msg.kind == "log":
@@ -1131,6 +1193,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._run_queue)
 
     def _update_run_state(self) -> None:
+        """依目前狀態（閒置、執行中、暫停、錄製中）更新按鈕能不能按、文字，以及狀態列與清單的標示。"""
         running = self.bridge.is_running
         status = self.bridge.status
         recording = self.recorder.is_recording or self._record_starting
@@ -1155,6 +1218,7 @@ class MainWindow(QMainWindow):
             self._update_tray_tooltip()
 
     def _update_title(self, *_args) -> None:
+        """視窗標題顯示目前的腳本名稱；有沒存的修改時加上 *。"""
         if self.current is None:
             self.setWindowTitle("Button Wizard")
         else:
@@ -1171,6 +1235,7 @@ class MainWindow(QMainWindow):
     # 插入指令與抓取工具
     # =======================================================================
     def insert_code(self, code: str) -> None:
+        """在編輯器游標處插入程式碼（沒有開著腳本時不做事）。"""
         if self.current is None:
             return
         self.editor.insert_code(code)
@@ -1196,6 +1261,7 @@ class MainWindow(QMainWindow):
         self.spy.activateWindow()
 
     def _insert_from_spy(self, code: str) -> None:
+        """視窗偵測工具按「插入」：把產生的程式碼插入目前的腳本。"""
         if self.current is None:
             QMessageBox.information(self.spy, "沒有腳本", "請先在腳本清單選一個腳本，再插入程式碼。")
             return
@@ -1203,6 +1269,11 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("已插入程式碼", 3000)
 
     def _on_pick_finished(self, result: PickResult | None) -> None:
+        """
+        抓座標／框選結束：叫回主視窗，有結果就顯示結果對話框（可以插入程式碼、存圖片）。
+
+        不論結果如何，最後都讓等著的排程繼續（抓取期間排程會先等一下）。
+        """
         self.show()
         self.raise_()
         self.activateWindow()
@@ -1221,12 +1292,14 @@ class MainWindow(QMainWindow):
     # 錄製
     # =======================================================================
     def toggle_recording(self) -> None:
+        """工具列的「錄製」按鈕：沒在錄就開始，正在錄就停止。"""
         if self.recorder.is_recording or self._record_starting:
             self.stop_recording()
         else:
             self.start_recording()
 
     def start_recording(self) -> None:
+        """開始錄製：先把主視窗縮小，等動畫結束後才真正開始（見 _begin_recording）。"""
         if self.bridge.is_running:
             QMessageBox.information(self, "無法錄製", "腳本執行中，請先停止腳本再錄製。")
             return
@@ -1237,6 +1310,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(400, self._begin_recording)
 
     def _begin_recording(self) -> None:
+        """真正開始錄製：啟動鍵盤滑鼠勾子，顯示「錄製中」小視窗。失敗時（例如勾子裝不上）還原視窗並說明原因。"""
         if not self._record_starting:
             return  # 等待期間已經被取消
         self._record_starting = False
@@ -1254,6 +1328,7 @@ class MainWindow(QMainWindow):
         self._update_run_state()
 
     def stop_recording(self) -> None:
+        """停止錄製：還原視窗，顯示錄製結果對話框（調整選項、插入或存成新腳本），並記住使用者選的選項。"""
         if self._record_starting:   # 還沒真正開始就取消
             self._record_starting = False
             self._restore_window()
@@ -1278,6 +1353,7 @@ class MainWindow(QMainWindow):
         self._save_record_options(dialog.options())
 
     def _insert_recorded(self, code: str) -> bool:
+        """把錄製產生的程式碼插入目前的腳本；沒有開著腳本時回傳 False。"""
         if self.current is None:
             return False
         self.editor.insert_code(code)
@@ -1285,6 +1361,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _create_recorded_script(self, code: str) -> bool:
+        """把錄製產生的程式碼存成一個新腳本（詢問名稱），成功回傳 True。"""
         if not self._confirm_discard():
             return False
         name, ok = QInputDialog.getText(self, "存成新腳本", "腳本名稱：", text=self._unique_name("錄製"))
@@ -1329,6 +1406,7 @@ class MainWindow(QMainWindow):
         return frozenset(vks)
 
     def _load_record_options(self) -> CodegenOptions:
+        """讀取上次錄製時選的產生程式碼選項（延遲方式、是否錄移動、合併打字、點文字）。"""
         s = self.settings
         return CodegenOptions(
             delay_mode=s.value("record/delay_mode", "recorded", str),
@@ -1338,17 +1416,20 @@ class MainWindow(QMainWindow):
         )
 
     def _save_record_options(self, options: CodegenOptions) -> None:
+        """記住這次錄製選的選項，下次沿用。"""
         self.settings.setValue("record/delay_mode", options.delay_mode)
         self.settings.setValue("record/moves", options.record_moves)
         self.settings.setValue("record/merge_text", options.merge_text)
         self.settings.setValue("record/click_text", options.use_click_text)
 
     def _close_indicator(self) -> None:
+        """關閉「錄製中」小視窗。"""
         if self._indicator is not None:
             self._indicator.close()
             self._indicator = None
 
     def _restore_window(self) -> None:
+        """把主視窗還原並帶到最前面。"""
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -1396,6 +1477,7 @@ class MainWindow(QMainWindow):
         self._update_schedule_label(now)
 
     def _on_pause_schedules(self, paused: bool) -> None:
+        """勾選／取消「暫停所有排程」：暫停時清掉佇列裡等著的排程；恢復時從現在重新計時（暫停期間的不補跑）。"""
         if paused:
             self._queue = [r for r in self._queue if r.source != "schedule"]
             self.log.append_line("已暫停所有「Button Wizard 開著時」的排程", "system")
@@ -1418,6 +1500,7 @@ class MainWindow(QMainWindow):
             text = f"「{name}」上一次還沒執行完，略過這次（{reason}）"
             self.log.append_line(text, "warning")
             return text
+        # 同一個腳本已經在排隊（不是 AI 要求的）：不重複排，避免排程累積成一長串
         if any(r.name == name and r.run is None for r in self._queue):
             return f"「{name}」已經在等待執行了"
         self._queue.append(RunRequest(name, reason, source))
@@ -1500,6 +1583,7 @@ class MainWindow(QMainWindow):
         return True
 
     def show_schedule_overview(self) -> None:
+        """開啟「所有排程」總覽對話框。"""
         self.bring_to_front()
         dialog = ScheduleOverviewDialog(self.library, self.act_pause_schedules.isChecked(), self)
         dialog.edit_requested.connect(self.edit_schedules)
@@ -1509,6 +1593,7 @@ class MainWindow(QMainWindow):
     # 系統匣與自動啟動
     # =======================================================================
     def _build_tray(self) -> None:
+        """建立系統匣圖示與它的右鍵選單（停止、暫停排程、排程總覽、AI 連線、結束）。"""
         self.act_quit_app = self._action("結束 Button Wizard", self.quit_app)
         self.tray = TrayIcon(self.bring_to_front, [
             self.act_stop, self.act_pause_schedules, self.act_schedule_overview, None, self.act_ai_disconnect,
@@ -1518,6 +1603,7 @@ class MainWindow(QMainWindow):
         self.tray.show()
 
     def _update_tray_tooltip(self) -> None:
+        """滑鼠停在系統匣圖示上時顯示的文字：正在執行什麼、下一個排程。"""
         if self.tray is None:
             return
         lines = ["Button Wizard"]
@@ -1532,6 +1618,7 @@ class MainWindow(QMainWindow):
         return self.tray is not None and self.act_close_to_tray.isChecked() and bool(self.engine.entries)
 
     def hide_to_tray(self) -> None:
+        """隱藏主視窗、留在系統匣。第一次這樣做時跳通知說明程式還在執行、要怎麼真正結束。"""
         self.hide()
         if self.tray is not None and not self.settings.value("tray/hide_hint_shown", False, bool):
             self.settings.setValue("tray/hide_hint_shown", True)
@@ -1556,6 +1643,7 @@ class MainWindow(QMainWindow):
         self.close()
 
     def _refresh_autostart_check(self) -> None:
+        """依登錄檔的實際狀態更新「登入 Windows 時自動啟動」的勾選。"""
         try:
             enabled = autostart.is_enabled(self.library.root)
         except OSError:
@@ -1665,6 +1753,7 @@ class MainWindow(QMainWindow):
         self._update_title()
 
     def show_about(self) -> None:
+        """「關於」對話框：版本與腳本資料夾位置。"""
         QMessageBox.about(
             self, "關於 Button Wizard",
             f"<b>Button Wizard</b> {__version__}<br><br>"
@@ -1673,6 +1762,10 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        """
+        關閉主視窗：有排程時（而且有勾選）改成縮到系統匣；真的要關時依序處理
+        未儲存的修改、執行中的腳本、錄製、AI 還在等的呼叫，最後儲存設定並結束程式。
+        """
         quitting, self._quitting = self._quitting, False
         if not quitting and self._should_hide_to_tray():
             event.ignore()

@@ -21,22 +21,27 @@ class RunnerBridge(QObject):
     message = Signal(object)   # RunnerMessage
 
     def __init__(self, parent: QObject | None = None):
+        """還沒執行過任何腳本時 runner 是 None。"""
         super().__init__(parent)
         self.runner: ScriptRunner | None = None
 
     @property
     def is_running(self) -> bool:
+        """目前是否有腳本在執行（包括暫停中）。"""
         return self.runner is not None and self.runner.is_running
 
     @property
     def status(self) -> str:
+        """目前腳本的狀態；沒有執行過時是 "idle"。"""
         return self.runner.status if self.runner else "idle"
 
     @property
     def script_path(self) -> Path | None:
+        """目前（或最後一次）執行的腳本檔案。"""
         return self.runner.script_path if self.runner else None
 
     def start(self, script_path: str | Path, trace_lines: bool) -> None:
+        """在子行程執行腳本。trace_lines=True 時回報目前執行到第幾行（編輯器會標示出來）。"""
         if self.is_running:
             raise RuntimeError("已經有腳本在執行中")
         # message.emit 會在 Runner 的讀取執行緒中被呼叫，Qt 會自動轉到主執行緒
@@ -50,6 +55,7 @@ class RunnerBridge(QObject):
             threading.Thread(target=runner.stop, name="bw-gui-stop", daemon=True).start()
 
     def toggle_pause(self) -> None:
+        """暫停或繼續目前的腳本。"""
         if self.runner is not None:
             self.runner.toggle_pause()
 
@@ -68,6 +74,7 @@ class HotkeyBridge(QObject):
     pause_pressed = Signal()
 
     def __init__(self, parent: QObject | None = None):
+        """run_stop_key／pause_key：目前註冊的熱鍵名稱（顯示在介面上）。"""
         super().__init__(parent)
         self._manager: HotkeyManager | None = None
         self.run_stop_key = ""
@@ -84,12 +91,14 @@ class HotkeyBridge(QObject):
         self.run_stop_key, self.pause_key = run_stop_key, pause_key
 
     def stop(self) -> None:
+        """取消註冊熱鍵（例如要換一組熱鍵、或程式結束時）。"""
         if self._manager is not None:
             self._manager.stop()
             self._manager = None
 
     @property
     def active(self) -> bool:
+        """熱鍵是否註冊成功、正在作用。"""
         return self._manager is not None
 
 

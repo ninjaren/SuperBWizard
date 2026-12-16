@@ -16,6 +16,7 @@ def fake_target(monkeypatch):
     w32 = window_module.w32
 
     def post(hwnd, msg, wparam, lparam):
+        """代替 PostMessage：記下訊息；指定時在按下的那一刻「關掉視窗」，之後的訊息都送不出去。"""
         if not state["alive"]:
             return 0          # 視窗已關閉：PostMessage 失敗
         state["sent"].append(msg)
@@ -37,6 +38,7 @@ def test_press_on_window_closed_by_keydown_does_not_raise(fake_target):
 
 
 def test_click_on_window_closed_by_mousedown_does_not_raise(fake_target):
+    """按下滑鼠時視窗就關掉了（例如關閉按鈕）：click 不會丟出錯誤，也不再送放開。"""
     Window(0x1234).click(10, 10)
     w32 = window_module.w32
     assert fake_target["sent"] == [w32.WM_MOUSEMOVE, w32.WM_LBUTTONDOWN]

@@ -51,6 +51,7 @@ class LogFile(BaseLogFile):
     """
 
     def message(self, msg: RunnerMessage) -> None:
+        """把 Runner 的一則訊息寫成紀錄檔的一行：日誌、錯誤、狀態變化（開始、結束…）都寫。"""
         if msg.kind == "log":
             level, text = msg.data
             self.write(text if level in ("info", "print") else f"[{level}] {text}", msg.time)
@@ -93,6 +94,12 @@ def _unconfirmed_ai_change(library: ScriptLibrary, script: Path) -> str | None:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    """
+    run 子命令：執行一個腳本，等它結束才返回。
+
+    流程：找出腳本 → （--via-app）Button Wizard 開著就交給它 → 檢查 AI 修改是否已確認
+    → 註冊 F10／F9 熱鍵 → 在子行程執行腳本 → 等待結束，依結果回傳結束代碼。
+    """
     library = ScriptLibrary(args.scripts_dir)
     log_file = LogFile(args.log_file) if args.log_file else None
     try:
@@ -116,6 +123,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_USAGE
 
     def on_message(msg: RunnerMessage) -> None:
+        """腳本每送一則訊息：印到主控台，有紀錄檔的話也寫進去。"""
         _print_message(msg)
         if log_file:
             log_file.message(msg)
@@ -207,6 +215,7 @@ def cmd_schedules(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
+    """list 子命令：列出所有腳本與說明。"""
     library = ScriptLibrary(args.scripts_dir)
     scripts = library.list()
     if not scripts:
@@ -224,6 +233,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     from . import package
 
     library = ScriptLibrary(args.scripts_dir)
+    # 沒指定輸出檔時：只有一個腳本就用腳本名稱，多個就叫「腳本包」
     out = Path(args.output) if args.output else Path.cwd() / (
         (args.scripts[0] if len(args.scripts) == 1 else "腳本包") + package.PACKAGE_SUFFIX)
     if out.suffix.lower() != package.PACKAGE_SUFFIX:
@@ -252,6 +262,7 @@ def cmd_import(args: argparse.Namespace) -> int:
                 target = name
             else:
                 target = package.free_name(library, name, taken)
+            # 記下這次已經用掉的名稱：同一個包裡兩個腳本改名時不會撞在一起
             taken.add(target)
             items.append(package.ImportItem(name, target, replace=args.replace))
         result = package.import_scripts(library, pkg, items)
@@ -290,6 +301,7 @@ def cmd_inspect(_args: argparse.Namespace) -> int:
             else:
                 info = "（沒有視窗）"
             line = f"螢幕座標=({pos.x}, {pos.y}) 顏色={color} {info}"
+            # 內容有變才印，滑鼠沒動時不會一直洗版
             if line != last:
                 print(line, flush=True)
                 last = line
@@ -300,6 +312,7 @@ def cmd_inspect(_args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """建立命令列參數的解析器：全域參數（--scripts-dir、--tray）與各個子命令。"""
     parser = argparse.ArgumentParser(prog="ButtonWizard", description="Button Wizard 按鍵精靈")
     parser.add_argument("--scripts-dir", help="腳本資料夾位置（預設為程式旁的 scripts/）")
     parser.add_argument("--tray", action="store_true", help="開啟圖形介面但只放在系統匣（登入時自動啟動用）")
@@ -347,6 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """程式進入點：解析參數、執行子命令，回傳結束代碼。沒有子命令時開啟圖形介面。"""
     # 主控台編碼可能不是 UTF-8（例如 cp936），遇到無法顯示的字元時以 ? 取代，避免程式崩潰
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -361,6 +375,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
+    """mcp 子命令：當 AI 工具的 MCP 伺服器（stdin／stdout），把請求轉給開著的 Button Wizard。"""
     from .ai.proxy import run_mcp
 
     if sys.stdin is None or sys.stdout is None:
@@ -369,6 +384,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
 
 
 def cmd_gui(args: argparse.Namespace) -> int:
+    """開啟圖形介面。PySide6 是比較大的套件，用到時才匯入；沒裝的話給出安裝說明。"""
     try:
         import PySide6  # noqa: F401
     except ImportError:

@@ -190,6 +190,7 @@ def inspect_point(p: Point, own_pid: int | None = None) -> SpyInfo | bool | None
 
 @dataclass
 class TreeNode:
+    """控制項樹狀圖的一個節點：控制項的代碼、類別、文字、是否可見，以及它底下的子控制項。"""
     hwnd: int
     class_name: str
     text: str
@@ -345,6 +346,7 @@ class HighlightFrame(QWidget):
     BORDER = 3
 
     def __init__(self) -> None:
+        """建立紅框視窗（透明背景、不搶焦點）；呼叫 show_region 才會顯示。"""
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput
                          | Qt.WindowType.WindowDoesNotAcceptFocus)
@@ -353,6 +355,7 @@ class HighlightFrame(QWidget):
         self.region: Region | None = None
 
     def show_region(self, r: Region | None) -> None:
+        """把紅框移到範圍 r 的外圍並顯示；r 為 None 或沒有大小時隱藏。範圍沒變就不重畫，避免閃爍。"""
         if r is None or r.width <= 0 or r.height <= 0:
             self.hide()
             self.region = None
@@ -366,6 +369,7 @@ class HighlightFrame(QWidget):
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        """畫出紅色的框（框線畫在範圍外面，不會蓋住控制項本身）。"""
         painter = QPainter(self)
         pen = QPen(QColor(230, 0, 0), self.BORDER)
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
@@ -381,6 +385,12 @@ class WindowSpyDialog(QDialog):
     _hotkey_pressed = Signal()        # 熱鍵執行緒 → 主執行緒
 
     def __init__(self, parent: QWidget | None = None):
+        """
+        建立偵測工具視窗。版面：上方是提示與選項（鎖定、標出範圍、保持在最上層）；
+        左邊是游標底下的視窗／控制項資訊與可以插入的程式碼；右邊是這個視窗裡所有控制項的樹狀圖。
+
+        顯示時每 POLL_MS 毫秒檢查一次游標位置；全域熱鍵（F8）在背景執行緒觸發，用訊號轉回主執行緒。
+        """
         super().__init__(parent)
         self.setWindowTitle("視窗偵測工具")
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -463,19 +473,23 @@ class WindowSpyDialog(QDialog):
 
     # --- 開關 ---------------------------------------------------------------
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        """顯示時開始偵測並註冊鎖定熱鍵。"""
         super().showEvent(event)
         self.timer.start()
         self._start_hotkey()
 
     def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
+        """隱藏時停止偵測（不浪費資源、不佔用熱鍵）。"""
         super().hideEvent(event)
         self._stop()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        """關閉時停止偵測、取消熱鍵、收起紅框。"""
         self._stop()
         super().closeEvent(event)
 
     def _stop(self) -> None:
+        """停止偵測計時器、隱藏紅框、取消鎖定熱鍵。"""
         self.timer.stop()
         self.frame.hide()
         if self._hotkeys is not None:
@@ -483,6 +497,7 @@ class WindowSpyDialog(QDialog):
             self._hotkeys = None
 
     def _start_hotkey(self) -> None:
+        """註冊全域的鎖定熱鍵（F8），在任何程式裡都能按；被佔用時改用提示請使用者勾選「鎖定」。"""
         if self._hotkeys is not None:
             return
         manager = HotkeyManager()
@@ -498,10 +513,12 @@ class WindowSpyDialog(QDialog):
         self._update_hint()
 
     def _set_on_top(self, on: bool) -> None:
+        """切換「保持在最上層」。"""
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on)
         self.show()        # 改了視窗旗標要重新顯示才會生效
 
     def _update_hint(self, *_args) -> None:
+        """更新上方的操作提示（鎖定中／偵測中，以及熱鍵不能用的原因）。"""
         if self.lock_box.isChecked():
             text = f"已鎖定：資訊不會再跟著滑鼠更新。按 {LOCK_HOTKEY} 或取消勾選「鎖定」繼續偵測。"
         else:
@@ -510,12 +527,14 @@ class WindowSpyDialog(QDialog):
         self.hint.setText(text + (f"\n{self._hotkey_error}" if self._hotkey_error else ""))
 
     def toggle_lock(self) -> None:
+        """切換鎖定（F8 或勾選框）。"""
         self.lock_box.setChecked(not self.lock_box.isChecked())
         if not self.lock_box.isChecked():
             self._last_point = None      # 解除鎖定時立刻更新
 
     # --- 偵測 ---------------------------------------------------------------
     def poll(self) -> None:
+        """計時器呼叫：游標移動了就重新查詢底下的視窗與控制項。鎖定中、游標沒動、或在自己的視窗上時不更新。"""
         if self.lock_box.isChecked():
             return
         p = bw.position()
@@ -528,6 +547,10 @@ class WindowSpyDialog(QDialog):
         self._show(result or None)
 
     def _show(self, info: SpyInfo | None) -> None:
+        """
+        顯示一筆偵測結果：資訊文字、程式碼清單（盡量保留原本選的那一項）、樹狀圖與紅框。
+        換了頂層視窗才重建樹狀圖（列舉控制項比較慢）。
+        """
         self.info = info
         if info is None:
             self.details.setPlainText("（游標底下沒有視窗）")
@@ -550,6 +573,7 @@ class WindowSpyDialog(QDialog):
         self._update_frame()
 
     def _update_frame(self) -> None:
+        """把紅框移到目前的控制項（沒有控制項就框整個視窗）；沒勾「標出範圍」或是桌面時隱藏。"""
         info = self.info
         if not self.frame_box.isChecked() or info is None or info.window.is_desktop:
             self.frame.show_region(None)
@@ -558,12 +582,14 @@ class WindowSpyDialog(QDialog):
         self.frame.show_region(r)
 
     def _fill_tree(self, hwnd: int) -> None:
+        """列出頂層視窗 hwnd 裡的所有控制項（最多 MAX_TREE_NODES 個），隱藏的控制項用灰色顯示。"""
         self._tree_root = hwnd
         self.tree.clear()
         self._tree_items: dict[int, QTreeWidgetItem] = {}
         nodes, total = control_tree(bw.Window(hwnd))
 
         def add(parent, node: TreeNode) -> None:
+            """把一個節點和它的子節點（遞迴）加到樹狀圖，並記下 hwnd → 項目的對照。"""
             item = QTreeWidgetItem([node.class_name, _short(node.text)])
             item.setData(0, Qt.ItemDataRole.UserRole, node.hwnd)
             if not node.visible:
@@ -586,6 +612,7 @@ class WindowSpyDialog(QDialog):
         self.tree.resizeColumnToContents(0)
 
     def _select_in_tree(self, hwnd: int) -> None:
+        """在樹狀圖選取 hwnd 這個控制項並捲到看得見的地方（不觸發點擊）。"""
         item = getattr(self, "_tree_items", {}).get(hwnd)
         self.tree.blockSignals(True)
         if item is None:
@@ -615,10 +642,12 @@ class WindowSpyDialog(QDialog):
 
     # --- 程式碼 -------------------------------------------------------------
     def _selected(self) -> Snippet | None:
+        """程式碼清單中選取的那一段。"""
         item = self.snippet_list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _show_snippet(self) -> None:
+        """在下方預覽選取的程式碼，沒有選取時停用「複製」「插入」。"""
         snippet = self._selected()
         self.preview.setPlainText(snippet.code if snippet else "")
         enabled = snippet is not None
@@ -626,11 +655,13 @@ class WindowSpyDialog(QDialog):
         self.insert_button.setEnabled(enabled)
 
     def _copy(self) -> None:
+        """把選取的程式碼放到剪貼簿。"""
         snippet = self._selected()
         if snippet is not None:
             QApplication.clipboard().setText(snippet.code)
 
     def _insert(self) -> None:
+        """請主視窗把選取的程式碼插入編輯器。"""
         snippet = self._selected()
         if snippet is not None:
             self.insert_requested.emit(snippet.code)

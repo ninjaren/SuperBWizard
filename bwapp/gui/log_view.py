@@ -26,12 +26,14 @@ _TRACEBACK_LINE = re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)')
 
 
 class LogView(QPlainTextEdit):
+    """日誌面板：唯讀、等寬字型，依等級上色；最多保留 MAX_LINES 行。雙擊錯誤訊息裡的行號可以跳到程式碼。"""
     # 使用者雙擊錯誤訊息中的行號時發出：(檔案路徑, 行號)
     location_activated = Signal(str, int)
 
     MAX_LINES = 5000
 
     def __init__(self, parent: QWidget | None = None):
+        """建立空的日誌面板。"""
         super().__init__(parent)
         self.setReadOnly(True)
         self.setFont(editor_font())
@@ -43,6 +45,7 @@ class LogView(QPlainTextEdit):
                     bold: bool = False) -> None:
         """加入一行（或多行）日誌。只有原本就在最底部時才自動捲到最新。"""
         bar = self.verticalScrollBar()
+        # 使用者往上捲去看舊的日誌時，新訊息進來不要把畫面拉走（差幾個像素也算在底部）
         at_bottom = bar.value() >= bar.maximum() - 4
 
         fmt = QTextCharFormat()

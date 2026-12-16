@@ -82,6 +82,7 @@ def ai_enabled(root: Path) -> bool:
 
 
 def _tool_error(message: str) -> dict[str, Any]:
+    """包成 MCP 的「工具執行失敗」結果（isError=True）：AI 看得到說明文字，可以自己決定下一步。"""
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
@@ -89,6 +90,7 @@ class AppBackend:
     """把 MCP 的請求轉送給開著的 Button Wizard（見模組說明）。"""
 
     def __init__(self, root: str | Path, launch: bool = True):
+        """root：腳本資料夾；launch：用到工具時可不可以自動啟動 Button Wizard（測試時關掉）。"""
         self.root = Path(root).resolve()
         self.launch = launch
         self.client = "AI 工具"
@@ -108,6 +110,7 @@ class AppBackend:
     # 協定需要的功能
     # -----------------------------------------------------------------------
     def instructions(self) -> str:
+        """給 AI 的伺服器使用說明（initialize 時送出）。Button Wizard 沒開著或 AI 接口沒開時，補充說明原因。"""
         text = (
             "Button Wizard is a Windows automation tool whose scripts are plain Python files using the `bw` "
             "library. These tools read, write, check and (if the user allows it) run the user's Button Wizard "
@@ -126,6 +129,7 @@ class AppBackend:
         return text
 
     def list_tools(self) -> list[dict[str, Any]]:
+        """向 Button Wizard 要工具清單；清單依使用者給的權限等級而不同。沒連上時回傳空清單。"""
         # 先連線、再記下「讀過清單了」：這次連線是為了回答這次的讀取，不需要再通知
         connected = self._connect(launch=self.launch and ai_enabled(self.root))
         self._listed = True
@@ -138,6 +142,12 @@ class AppBackend:
         return tools if isinstance(tools, list) else []
 
     def call_tool(self, name: str, arguments: dict[str, Any], call_id: str | None = None) -> dict[str, Any]:
+        """
+        把一次工具呼叫轉送給 Button Wizard，回傳 MCP 格式的結果。
+
+        連不上、沒回應、被拒絕都包成「工具錯誤」回給 AI；只有「沒有這個工具」丟出 UnknownToolError，
+        由協定層回 JSON-RPC 錯誤（規格要求）。
+        """
         if not self._connect(launch=self.launch and ai_enabled(self.root)):
             if self._refusal:
                 return _tool_error(self._refusal)
@@ -166,9 +176,11 @@ class AppBackend:
             instance.send(self.root, {"cmd": "ai_cancel", "session": session, "call": call_id}, timeout=5)
 
     def list_resources(self) -> list[dict[str, Any]]:
+        """可以讀取的資源（說明文件），內容固定。"""
         return RESOURCES
 
     def read_resource(self, uri: str) -> list[dict[str, Any]] | None:
+        """讀取說明文件；不認識的網址回傳 None（協定層會回「找不到資源」）。"""
         # 說明文件是公開的內容，不需要經過 Button Wizard（沒開著也能讀）
         if uri == "bw://guide":
             text = guide.guide_text()
@@ -185,6 +197,7 @@ class AppBackend:
     # 請求：每個請求一條連線
     # -----------------------------------------------------------------------
     def _request(self, message: dict[str, Any], timeout: float) -> dict[str, Any] | None:
+        """送出一個請求並等回覆。Button Wizard 重新啟動過（不認得連線編號）時，重新連線後再試一次。"""
         for _attempt in range(2):
             with self._lock:
                 session = self._session
@@ -226,6 +239,7 @@ class AppBackend:
         """連上開著的 Button Wizard 並送出 ai_session。成功時記下連線編號、開始接收通知。"""
         path = instance.pipe_path(self.root)
         pipe = None
+        # 管道忙碌（ERROR_PIPE_BUSY：Button Wizard 正在處理別的連線）時稍等重試，最多約 1 秒
         for _ in range(20):
             try:
                 pipe = open(path, "r+b", buffering=0)    # 這條連線要一直開著，由接收執行緒負責關閉
@@ -273,6 +287,7 @@ class AppBackend:
         session: str | None = None
         try:
             while True:
+                # 管道的資料是一段一段來的，自己切成一行一則訊息
                 chunk = pipe.read(65536)
                 if not chunk:
                     break
@@ -307,6 +322,7 @@ class AppBackend:
                 self._start_watcher()
 
     def _drop_session(self, session: str) -> bool:
+        """忘掉這個連線編號（只有它還是目前的連線時才忘，避免清掉已經換新的連線）；有清掉就回傳 True。"""
         with self._lock:
             if self._session == session:
                 self._session = None
@@ -314,6 +330,7 @@ class AppBackend:
             return False
 
     def _tools_changed(self) -> None:
+        """通知 AI 工具「工具清單變了，請重新讀取」（由 McpServer 設定 on_tools_changed）。"""
         callback = self.on_tools_changed
         if callback is not None:
             callback()
@@ -341,6 +358,7 @@ class AppBackend:
         self._launched_at = time.monotonic()
         from ..scheduler.windows_tasks import launch_command
 
+        # 跟排程用同一套啟動指令：打包後是 ButtonWizard.exe，開發環境是 pythonw main.py
         exe, prefix = launch_command()
         args = [exe, *prefix, "--scripts-dir", str(self.root), "--tray"]
         cwd = str(self.root.parent)

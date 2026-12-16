@@ -76,10 +76,12 @@ class TextResult:
 
     @property
     def x(self) -> int:
+        """中心點的 x 座標。"""
         return self.center.x
 
     @property
     def y(self) -> int:
+        """中心點的 y 座標。"""
         return self.center.y
 
     def __iter__(self):
@@ -108,6 +110,12 @@ _engine_lock = threading.Lock()
 
 
 def _get_engine():
+    """
+    取得辨識引擎；第一次呼叫時才載入模型（約 1 秒），之後共用同一個。
+
+    用「檢查 → 上鎖 → 再檢查」的寫法，多個執行緒同時第一次使用時也只會載入一次。
+    import 放在這裡而不是檔案開頭：沒用到文字辨識的腳本不用付載入 onnxruntime 的時間。
+    """
     global _engine
     if _engine is None:
         with _engine_lock:
@@ -167,6 +175,7 @@ def _normalize(text: str, ignore_case: bool = False) -> str:
 
 def _quad_to_region(quad, scale: float, ox: int, oy: int) -> Region:
     """引擎回傳的四邊形（四個角）→ 外接矩形，並換算回原始圖片座標再加上偏移。"""
+    # 除以放大倍數，換回原始圖片的座標；外接矩形往外取整數，才不會切掉字的邊緣
     pts = np.asarray(quad, dtype=float) / scale
     left, top = np.floor(pts.min(axis=0))
     right, bottom = np.ceil(pts.max(axis=0))
@@ -190,6 +199,7 @@ def _proportional_boxes(text: str, line: Region) -> list[Region]:
         if not ch.isspace():
             boxes.append(Region(int(x), line.top, max(round(width), 1), line.height))
         x += width
+    # 只回傳非空白字元的範圍，數量和引擎給的逐字範圍一致
     return boxes[:len(chars)]
 
 
@@ -209,14 +219,17 @@ def _build_chars(text: str, char_boxes: list[Region], line: Region) -> list[tupl
         if ch.isspace():
             result.append((" ", None))
             continue
+        # k 只在遇到非空白字元時才往前走，跟 char_boxes 一一對應；萬一不夠用就以整行代替
         box = char_boxes[k] if k < len(char_boxes) else line
         k += 1
+        # NFKC 把全形字換成半形（「Ａ」→「A」）；少數字會變成多個字（「㎏」→「kg」），每個都對應同一個範圍
         for nc in unicodedata.normalize("NFKC", ch):
             result.append((nc, box))
     return result
 
 
 def _union(boxes: list[Region]) -> Region:
+    """多個範圍合起來的外接矩形（例如把一段文字裡每個字的範圍合成整段的範圍）。"""
     left = min(b.left for b in boxes)
     top = min(b.top for b in boxes)
     right = max(b.right for b in boxes)
@@ -237,6 +250,7 @@ def _recognize(region: RegionLike | None, source: np.ndarray | None, scale: floa
     img, ox, oy = _haystack(region, source)
     if img.size == 0:
         return []
+    # 引擎只吃 3 色版的 BGR 圖：灰階、含透明度的圖都先轉換
     if img.ndim == 2:
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     elif img.shape[2] == 4:
@@ -246,18 +260,22 @@ def _recognize(region: RegionLike | None, source: np.ndarray | None, scale: floa
     scale = float(scale) if scale and scale > 0 else 1.0
     if scale != 1.0:
         img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    # 切片出來的圖片記憶體不連續，引擎需要連續的陣列
     img = np.ascontiguousarray(img)
 
+    # 要求引擎同時回傳每個字的範圍，find_text 才能算出「那幾個字」的位置而不是整行
     out = _get_engine()(img, return_word_box=True, return_single_char_box=True)
     runtime.checkpoint()
     if not out.txts:
         return []
 
+    # word_results[i] 是第 i 行的逐字結果：[(字, 分數, 四邊形), ...]
     words = out.word_results or ()
     lines: list[_Line] = []
     for i, (quad, text, score) in enumerate(zip(out.boxes, out.txts, out.scores, strict=False)):
         if not text or not text.strip():
             continue
+        # 依 config.ocr_convert 統一成繁體或簡體（字數不變，逐字範圍仍然對得上）
         text = _convert_output(text)
         line_region = _quad_to_region(quad, scale, ox, oy)
         char_boxes = [
@@ -274,6 +292,7 @@ def _reading_order(lines: list[_Line]) -> list[_Line]:
     rows: list[list[_Line]] = []
     for line in sorted(lines, key=lambda ln: ln.region.top):
         center_y = line.region.top + line.region.height / 2
+        # 跟已經分好的每一列比較：垂直中心差不到「較矮那行的一半高」，就算同一列
         for row in rows:
             ref = row[0].region
             if abs((ref.top + ref.height / 2) - center_y) < min(ref.height, line.region.height) / 2:
@@ -285,6 +304,7 @@ def _reading_order(lines: list[_Line]) -> list[_Line]:
 
 
 def _min_score(min_score: float | None) -> float:
+    """沒指定信心門檻時，使用 config.ocr_min_score。"""
     return config.ocr_min_score if min_score is None else min_score
 
 
@@ -602,6 +622,7 @@ _NUMBER = re.compile(
 
 
 def _parse_numbers(text: str) -> list[int | float]:
+    """從一段文字裡抓出所有數字（規則見上方 _NUMBER 的說明），依出現順序回傳。"""
     normalized = unicodedata.normalize("NFKC", text)   # 全形數字「１２」也能讀
     numbers: list[int | float] = []
     for m in _NUMBER.finditer(normalized):

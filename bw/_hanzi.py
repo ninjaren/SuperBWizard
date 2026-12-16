@@ -64,6 +64,13 @@ def _common(ch: str, codec: str) -> bool:
 
 
 def _build() -> dict[str, dict[int, str]]:
+    """
+    建立三張對照表：fold（比對用，全部換成簡體）、trad（轉繁體）、simp（轉簡體）。
+
+    做法：把整個漢字範圍一次丟給 Windows 轉換，再逐字比對前後差異。
+    表的格式是 {原字的 Unicode 碼: 新字}，可以直接給 str.translate 使用。
+    """
+    # 把所有要轉換的字串成一長串，一次交給 Windows 轉，比一個字一個字呼叫快很多
     chars = "".join(chr(c) for start, end in _RANGES for c in range(start, end + 1))
     simplified = _lcmap(chars, _LCMAP_SIMPLIFIED_CHINESE, "zh-CN")
     traditional = _lcmap(chars, _LCMAP_TRADITIONAL_CHINESE, "zh-TW")
@@ -90,6 +97,11 @@ def _build() -> dict[str, dict[int, str]]:
 
 
 def _table(name: str) -> dict[int, str]:
+    """
+    取得指定名稱的對照表；第一次呼叫時才建立，之後都用快取。
+
+    用「檢查 → 上鎖 → 再檢查」的寫法，多個執行緒同時第一次呼叫時只會建立一次。
+    """
     global _tables
     if _tables is None:
         with _lock:

@@ -29,6 +29,7 @@ def app():
 
 
 def _wait_until(condition, timeout=20.0):
+    """一邊處理 Qt 事件一邊等條件成立；超過時間就讓測試失敗。"""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if condition():
@@ -39,6 +40,7 @@ def _wait_until(condition, timeout=20.0):
 
 @pytest.fixture
 def library(tmp_path):
+    """腳本庫：「a快」馬上結束，「b慢」要執行 1.2 秒。"""
     lib = ScriptLibrary(tmp_path / "scripts")
     lib.root.mkdir()
     lib.create("a快", code='from bw import *\nlog("a 執行了")\n')
@@ -48,6 +50,7 @@ def library(tmp_path):
 
 @pytest.fixture
 def window(app, library, tmp_path, monkeypatch):
+    """主視窗；註冊 Windows 工作排程器改成只記在 window.registered 裡（不會真的建立工作）。"""
     from bwapp.gui.main_window import MainWindow
 
     registered = []
@@ -103,6 +106,7 @@ def test_schedule_dialog_builds_schedules(app, library):
 
 
 def test_schedule_dialog_loads_existing_and_reports_bad_entries(app, library):
+    """排程對話框載入現有的排程，格式錯誤的那條顯示警告而且不出現在清單裡。"""
     from bwapp.gui.schedule_ui import ScheduleDialog
     from bwapp.library import load_meta, save_meta
 
@@ -125,6 +129,7 @@ def _set_schedules(window, name, schedules):
 
 
 def test_schedule_fires_and_marks_list(window):
+    """時間到時排程會執行腳本；清單上有 ⏰ 標記，狀態列顯示下一個排程。"""
     _set_schedules(window, "a快", [Schedule(kind="daily", time="08:30")])
     item = window._item_for("a快")
     assert item.text() == "⏰ a快" and "每天 08:30" in item.toolTip()
@@ -137,6 +142,7 @@ def test_schedule_fires_and_marks_list(window):
 
 
 def test_busy_schedules_wait_and_same_script_is_skipped(window):
+    """有腳本在執行時，排程先排隊等；同一個腳本還沒執行完就略過這次。"""
     _set_schedules(window, "a快", [Schedule(kind="daily", time="08:30")])
     window.script_list.setCurrentRow(1)
     assert window.current.name == "b慢"
@@ -152,6 +158,7 @@ def test_busy_schedules_wait_and_same_script_is_skipped(window):
 
 
 def test_paused_schedules_do_not_fire(window):
+    """暫停排程時時間到也不執行，恢復後狀態列又顯示下一個排程。"""
     _set_schedules(window, "a快", [Schedule(kind="daily", time="08:30")])
     window.act_pause_schedules.setChecked(True)
     assert window.schedule_label.text() == "排程已暫停"
@@ -164,6 +171,7 @@ def test_paused_schedules_do_not_fire(window):
 
 
 def test_missed_schedule_is_logged(window):
+    """錯過太久的排程（例如電腦睡眠）不補執行，只在日誌說明。"""
     _set_schedules(window, "a快", [Schedule(kind="daily", time="08:30")])
     window.engine.reset(dt.datetime(2026, 12, 15, 8, 0))
     window._check_schedules(dt.datetime(2026, 12, 15, 11, 0))
@@ -171,6 +179,7 @@ def test_missed_schedule_is_logged(window):
 
 
 def test_edit_schedules_saves_and_syncs_windows_task(window, monkeypatch):
+    """修改排程時存進 meta.json，有交給工作排程器的排程就同步註冊或刪除工作。"""
     from bwapp.gui import main_window as mw
 
     wanted = [Schedule(kind="daily", time="09:00", mode="windows")]
@@ -189,6 +198,7 @@ def test_edit_schedules_saves_and_syncs_windows_task(window, monkeypatch):
 
 
 def test_rename_moves_windows_task(window, monkeypatch):
+    """改名時刪除舊名稱的工作、用新名稱重新註冊。"""
     from PySide6.QtWidgets import QInputDialog
 
     _set_schedules(window, "a快", [Schedule(kind="daily", time="09:00", mode="windows")])
@@ -219,6 +229,7 @@ def test_close_hides_to_tray_when_there_are_schedules(window):
 
 
 def test_instance_messages(window):
+    """其他程式送來的請求：ping、執行腳本（找不到時回報錯誤）、不認識的指令。"""
     assert window.handle_instance_message({"cmd": "ping"}) == {"ok": True}
     assert window.handle_instance_message({"cmd": "run", "script": "沒有"})["ok"] is False
     reply = window.handle_instance_message({"cmd": "run", "script": "a快", "source": "工作排程器"})

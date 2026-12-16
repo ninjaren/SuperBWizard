@@ -49,6 +49,7 @@ def _line(text: str, left: int = 100, top: int = 50, char_width: int = 10, heigh
 
 
 def test_match_returns_position_of_the_matched_part():
+    """找到的範圍是符合的那幾個字，不是整行。"""
     line = _line("請按確定繼續")
     [(text, box)] = list(_matches(line, "確定", exact=False, regex=False, ignore_case=False))
     assert text == "確定"
@@ -56,6 +57,7 @@ def test_match_returns_position_of_the_matched_part():
 
 
 def test_match_ignores_spaces_and_width_and_keeps_original_text():
+    """比對時忽略空白與全形半形（指定時也忽略大小寫），但回傳原本的文字。"""
     line = _line("Hello World")
     [(text, box)] = list(_matches(line, "ｈｅｌｌｏｗｏｒｌｄ", exact=False, regex=False, ignore_case=True))
     assert text == "Hello World"                 # 回傳原本的文字（含空白與大小寫）
@@ -64,6 +66,7 @@ def test_match_ignores_spaces_and_width_and_keeps_original_text():
 
 
 def test_match_exact_and_multiple():
+    """一行裡出現多次都找得到；exact 要整行完全相同。"""
     line = _line("確定 確定刪除")
     assert len(list(_matches(line, "確定", False, False, False))) == 2
     assert list(_matches(line, "確定", True, False, False)) == []
@@ -71,6 +74,7 @@ def test_match_exact_and_multiple():
 
 
 def test_match_regex_keeps_spaces():
+    """正規表示式比對原本的文字（保留空白），範圍正確。"""
     line = _line("訂單 A-1234 已出貨")
     [(text, box)] = list(_matches(line, r"A-\d+", exact=False, regex=True, ignore_case=False))
     assert text == "A-1234"
@@ -79,6 +83,7 @@ def test_match_regex_keeps_spaces():
 
 
 def test_proportional_boxes_when_char_boxes_missing():
+    """沒有逐字範圍時，依字寬比例估計每個字的位置（中文算 2、英文算 1）。"""
     region = Region(0, 0, 60, 20)
     chars = _build_chars("確定OK", [], region)   # 沒有逐字範圍：依寬度比例估計（中文算 2、英文算 1）
     assert [c for c, _ in chars] == ["確", "定", "O", "K"]
@@ -86,6 +91,7 @@ def test_proportional_boxes_when_char_boxes_missing():
 
 
 def test_reading_order_rows_then_columns():
+    """閱讀順序：先分行（上下），同一行再由左到右。"""
     a = _line("右上", left=300, top=10)
     b = _line("左上", left=10, top=12)
     c = _line("下面", left=10, top=60)
@@ -93,6 +99,7 @@ def test_reading_order_rows_then_columns():
 
 
 def test_text_result_works_as_point():
+    """找字的結果可以直接當座標用（拆成 x, y、傳給 click）。"""
     from bw.mouse import _resolve_point
 
     result = TextResult("確定", Region(100, 200, 40, 20), 0.98, "確定")
@@ -121,6 +128,7 @@ def _render(lines: list[tuple[str, int, int]], size=(520, 160), font_size=22) ->
 
 @pytest.fixture(scope="module")
 def sample():
+    """三行測試文字的圖片：中文句子、訂單編號、數字。"""
     return _render([
         ("請按確定繼續，或按取消離開", 10, 10),
         ("訂單編號 A-20261215-007", 10, 55),
@@ -129,6 +137,7 @@ def sample():
 
 
 def test_engine_read_text(sample):
+    """真的辨識：read_text 依閱讀順序讀出每一行。"""
     text = text_ocr.read_text(source=sample)
     lines = text.splitlines()
     assert lines[0] == "請按確定繼續，或按取消離開"
@@ -137,6 +146,7 @@ def test_engine_read_text(sample):
 
 
 def test_engine_find_text_position(sample):
+    """真的辨識：find_text 找到的位置正確，也支援正規表示式；找不到回傳 None。"""
     found = text_ocr.find_text("確定", source=sample)
     assert found is not None and found.text == "確定"
     # 「確定」是第 3、4 個字，字型 22 像素：中心大約在 x = 10 + 22 * 3 = 76，y 約 22
@@ -147,6 +157,7 @@ def test_engine_find_text_position(sample):
 
 
 def test_engine_region_offsets_results(sample):
+    """指定範圍時只看範圍裡的文字，但座標仍然是整張圖的座標；read_numbers 讀出數字。"""
     region = (0, 90, 520, 50)                    # 只看第三行
     assert text_ocr.find_text("確定", region, source=sample) is None
     found = text_ocr.find_text("金幣", region, source=sample)
@@ -155,6 +166,7 @@ def test_engine_region_offsets_results(sample):
 
 
 def test_engine_empty_image():
+    """空白圖片：沒有結果、空字串、None，不會出錯。"""
     blank = np.full((60, 200, 3), 255, np.uint8)
     assert text_ocr.ocr(source=blank) == []
     assert text_ocr.read_text(source=blank) == ""

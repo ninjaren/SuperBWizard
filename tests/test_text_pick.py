@@ -58,6 +58,7 @@ def test_segments_keep_numbers_together():
 
 
 def test_text_at_prefers_the_line_that_really_contains_the_point():
+    """上下兩行的範圍很接近時，選真的包含 p 的那一行；都不包含時選垂直中心比較近的。"""
     # 上下兩行的範圍只差幾個像素：放寬 margin 後兩行都包含 p，要選真的包含 p 的那一行
     upper = _text_line("確定、取消", top=50)          # y 50～69
     lower = _text_line("金幣", top=72)                # y 72～91，比較短（面積比較小）
@@ -70,6 +71,7 @@ def test_text_at_prefers_the_line_that_really_contains_the_point():
 
 
 def test_segments_keep_original_full_width_text():
+    """切段時保留原本的寫法（全形字、連字），後面的字的範圍也對得上。"""
     # 全形字正規化後是一個字元；ﬁ（連字）正規化後變成兩個字元，後面的字的範圍不能錯位
     segments = text_spot._segments(_line("ＯＫ ﬁle 下一步"))
     assert [t for t, _ in segments] == ["ＯＫ", "ﬁle", "下一步"]
@@ -82,6 +84,7 @@ def _text_line(text: str, left=100, top=50) -> TextLine:
 
 
 def test_text_at_picks_the_segment_under_the_point():
+    """從一行裡挑出游標底下（或最近）的那一段；旁邊沒有文字時回傳 None。"""
     lines = [_text_line("確定、取消"), _text_line("另一行", top=90)]
     assert text_spot.text_at(lines, Point(105, 60))[0] == "確定"
     assert text_spot.text_at(lines, Point(145, 60))[0] == "取消"
@@ -109,6 +112,7 @@ def _all_parse(snippets):
 
 
 def test_point_snippets_with_text_come_first():
+    """抓座標時游標底下有文字：click_text 的程式碼排最前面（引號有跳脫），座標的程式碼也還在。"""
     point = PickResult("point", Point(130, 70), (0, 0, 0), WIN)
     snippets = build_snippets(point, text='按"這裡"', text_region=Region(120, 60, 40, 20))
     codes = [s.code for s in snippets]
@@ -122,6 +126,7 @@ def test_point_snippets_with_text_come_first():
 
 
 def test_text_mode_snippets():
+    """框選讀文字：讀文字、讀數字、點文字的程式碼，以及視窗內座標的版本。"""
     result = PickResult("text", Point(150, 100), (0, 0, 0), WIN,
                         region=Region(150, 100, 200, 40), image=np.zeros((40, 200, 3), np.uint8))
     codes = [s.code for s in build_snippets(result, text="完成", has_number=True)]
@@ -137,12 +142,14 @@ def test_text_mode_snippets():
 
 
 def test_to_client_clips_to_the_client_area():
+    """螢幕範圍換成視窗內座標時，裁到內容區裡；完全在外面時回傳 None。"""
     result = PickResult("text", Point(0, 0), (0, 0, 0), WIN)
     assert result.to_client(Region(80, 40, 100, 30)) == Region(0, 0, 80, 20)
     assert result.to_client(Region(0, 0, 50, 50)) is None                  # 完全在視窗外
 
 
 def test_context_region_is_clipped_to_the_window():
+    """抓座標時辨識的附近範圍：在內容區就裁到內容區，在標題列就裁到整個視窗，沒有視窗時不裁。"""
     from bwapp.gui.picker import context_region
 
     win = WindowInfo(1, "記事本", "Notepad", "notepad.exe", Point(100, 50), (800, 600), Region(92, 20, 816, 638))
@@ -157,6 +164,7 @@ def test_context_region_is_clipped_to_the_window():
 
 
 def test_insert_menu_snippets_parse_and_use_known_names():
+    """「插入指令」選單的每段程式碼都能解析，用到的名稱都有定義。"""
     known = set(bw.__all__) | set(dir(builtins)) | {"w"}   # w：前面用 Window.find 找到的視窗
     for _category, items in SNIPPETS:
         for label, code in items:
@@ -180,6 +188,7 @@ def sample():
 
 
 def test_recognize_returns_screen_coordinates(sample):
+    """真的辨識：結果是螢幕座標，每行切成段，text_at 找得到游標底下的那段。"""
     lines = text_spot.recognize(sample, Point(1000, 500))
     assert [line.text.replace(" ", "") for line in lines] == ["確定、取消", "金幣12,345"]
     first = lines[0]
@@ -191,6 +200,7 @@ def test_recognize_returns_screen_coordinates(sample):
 
 
 def test_text_dialog_lists_lines_and_builds_snippets(app, sample):
+    """框選讀文字的結果對話框：列出辨識的每一行，預設第一行，並產生讀數字等程式碼。"""
     result = PickResult("text", Point(1000, 500), (255, 255, 255), None,
                         region=Region(1000, 500, 300, 100), image=sample)
     dialog = PickResultDialog(result, None)
@@ -214,6 +224,7 @@ def test_text_dialog_lists_lines_and_builds_snippets(app, sample):
 
 
 def test_point_dialog_finds_text_under_cursor(app, sample):
+    """抓座標的結果對話框：找到游標底下的文字，第一段程式碼是 click_text。"""
     # 截圖 sample 的左上角在螢幕 (1000, 500)，點在「確定」上
     result = PickResult("point", Point(1000 + 10 + 22, 500 + 22), (0, 0, 0), None,
                         context_image=sample, context_region=Region(1000, 500, 300, 100))
@@ -232,6 +243,7 @@ def test_point_dialog_finds_text_under_cursor(app, sample):
 
 
 def test_point_dialog_without_text(app):
+    """游標底下沒有文字時，說明沒有辨識到，第一段程式碼是座標點擊。"""
     blank = np.full((100, 300, 3), 255, np.uint8)
     result = PickResult("point", Point(50, 50), (255, 255, 255), None,
                         context_image=blank, context_region=Region(0, 0, 300, 100))
@@ -242,6 +254,7 @@ def test_point_dialog_without_text(app):
 
 
 def test_picker_text_mode_start_and_cancel(app):
+    """框選讀文字模式可以開始（是拖曳模式）與取消。"""
     from bwapp.gui.picker import ScreenPicker
 
     results = []

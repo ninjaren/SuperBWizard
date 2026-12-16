@@ -20,6 +20,7 @@ def ai_app():
 
 @pytest.fixture
 def gui(ai_app, tmp_path):
+    """開好 AI 接口的主視窗（沒有熱鍵、沒有系統匣），腳本庫在暫存資料夾，裡面有一個「舊腳本」。"""
     from bwapp.gui.instance_server import InstanceServer
     from bwapp.gui.main_window import MainWindow
 

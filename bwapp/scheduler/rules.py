@@ -224,6 +224,7 @@ class Schedule:
         return text
 
     def _describe_days(self) -> str:
+        """星期的說明：每天、週一到週五、週末，或「每週一、三、五」。"""
         if not self.weekdays or len(self.weekdays) == 7:
             return "每天"
         if self.weekdays == (0, 1, 2, 3, 4):
@@ -234,6 +235,7 @@ class Schedule:
 
 
 def _describe_minutes(minutes: int) -> str:
+    """把分鐘數寫成好讀的文字：90 → 「1 小時 30 分鐘」。"""
     if minutes % 60 == 0:
         return f"{minutes // 60} 小時"
     if minutes > 60:

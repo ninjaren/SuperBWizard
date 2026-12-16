@@ -64,6 +64,7 @@ def _move_absolute(x: int, y: int) -> None:
     這裡負責換算；換算可能有 1 像素的捨入誤差，所以最後再用 SetCursorPos 校正。
     """
     vx, vy, vw, vh = _virtual_screen()
+    # 先扣掉虛擬桌面的左上角（可能是負數），再依比例換成 0~65535；max(…, 1) 避免除以 0
     nx = round((x - vx) * 65535 / max(vw - 1, 1))
     ny = round((y - vy) * 65535 / max(vh - 1, 1))
     _send(w32.MOUSEEVENTF_MOVE | w32.MOUSEEVENTF_ABSOLUTE | w32.MOUSEEVENTF_VIRTUALDESK, nx, ny)
@@ -88,6 +89,7 @@ def _resolve_point(x: int | PointLike | None, y: int | None) -> Point | None:
 
 
 def _check_button(button: str) -> tuple[int, int, int]:
+    """把滑鼠鍵名稱（不分大小寫）換成 (按下旗標, 放開旗標, mouseData)；名稱錯誤時丟出中文說明。"""
     try:
         return _BUTTONS[button.lower()]
     except KeyError:
@@ -113,6 +115,7 @@ def move(x: int | PointLike, y: int | None = None, duration: float | None = None
     """
     runtime.checkpoint()
     target = _resolve_point(x, y)
+    # move 一定要給座標，所以 _resolve_point 不會回傳 None；assert 只是告訴型別檢查器
     assert target is not None
     duration = config.move_duration if duration is None else duration
 
@@ -124,6 +127,7 @@ def move(x: int | PointLike, y: int | None = None, duration: float | None = None
     distance = math.hypot(target.x - start.x, target.y - start.y)
     # 大約每 10 毫秒移動一步，但至少 2 步
     steps = max(2, int(duration / 0.01))
+    # 距離不到 2 像素就沒必要分段移動，一步到位
     if distance < 2:
         steps = 1
     for i in range(1, steps + 1):
@@ -134,6 +138,7 @@ def move(x: int | PointLike, y: int | None = None, duration: float | None = None
             round(start.x + (target.x - start.x) * eased),
             round(start.y + (target.y - start.y) * eased),
         )
+        # 用 runtime.sleep 而不是 time.sleep：按下停止或暫停時能立刻反應
         runtime.sleep(duration / steps)
 
 
@@ -219,6 +224,7 @@ def drag(
     mouse_down(button)
     try:
         runtime.sleep(0.05)
+        # 按下後稍等一下再移動、移動後稍等再放開：太快的話很多程式不會當成拖曳
         move(end, duration=duration)
         runtime.sleep(0.05)
     finally:
@@ -234,6 +240,7 @@ def scroll(clicks: int, x: int | PointLike | None = None, y: int | None = None) 
     target = _resolve_point(x, y)
     if target is not None:
         move(target)
+    # Windows 規定一格 = 120（WHEEL_DELTA），正數往上、負數往下
     _send(w32.MOUSEEVENTF_WHEEL, data=int(clicks) * w32.WHEEL_DELTA)
 
 
@@ -256,11 +263,14 @@ def is_button_pressed(button: str = "left") -> bool:
 
 def release_all() -> None:
     """放開腳本按著沒放的所有滑鼠鍵。腳本結束時會自動呼叫。"""
+    # 複製一份再走訪：mouse_up 會從 _held_buttons 移除元素
     for button in list(_held_buttons):
         try:
             mouse_up(button)
         except OSError:
+            # 送不出去（例如目標程式權限較高）也要從清單移除，免得下次又重試
             _held_buttons.discard(button)
 
 
+# 腳本結束時自動放開所有滑鼠鍵，避免一直「按著」造成誤拖曳
 runtime.register_cleanup(release_all)

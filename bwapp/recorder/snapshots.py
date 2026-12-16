@@ -42,6 +42,7 @@ def snapshot_key(ev: MouseButtonEvent) -> SnapshotKey:
 
 @dataclass(frozen=True)
 class ClickSnapshot:
+    """一次點擊當下截下的附近畫面：點了哪裡、截圖，以及截圖的螢幕範圍。"""
     point: Point
     image: np.ndarray     # BGR
     region: Region        # 截圖的螢幕範圍（已裁到點擊所在的視窗）
@@ -73,16 +74,19 @@ class Snapshotter:
     """在背景執行緒截取點擊快照。request() 可以在勾子回呼裡呼叫（只是放進佇列）。"""
 
     def __init__(self) -> None:
+        """建立截圖器；呼叫 start() 才開始處理。"""
         self.snapshots: dict[SnapshotKey, ClickSnapshot] = {}
         self._queue: queue.SimpleQueue[MouseButtonEvent | None] = queue.SimpleQueue()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
+        """開始一次新的錄製：清掉舊的快照，開一個背景執行緒等著截圖。"""
         self.snapshots = {}
         self._thread = threading.Thread(target=self._run, name="bw-recorder-snapshots", daemon=True)
         self._thread.start()
 
     def request(self, ev: MouseButtonEvent) -> None:
+        """要求截一張這次點擊的快照（只放進佇列，不會拖慢勾子回呼）。"""
         if self._thread is not None:
             self._queue.put(ev)
 
@@ -95,6 +99,7 @@ class Snapshotter:
         return self.snapshots
 
     def _run(self) -> None:
+        """背景執行緒：一張一張截圖，收到 None 就結束；超過 MAX_SNAPSHOTS 張之後不再截（避免吃光記憶體）。"""
         while True:
             ev = self._queue.get()
             if ev is None:

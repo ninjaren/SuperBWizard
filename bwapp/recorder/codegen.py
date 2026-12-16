@@ -62,6 +62,7 @@ for _name, _vk in KEY_MAP.items():
 
 @dataclass
 class CodegenOptions:
+    """把錄製結果變成程式碼的選項（錄製結果對話框可以調整，預覽會立即更新）。"""
     # 延遲："recorded" = 照錄製時的間隔；"fixed" = 每個動作之間固定 fixed_delay 秒；"none" = 不加
     delay_mode: str = "recorded"
     fixed_delay: float = 0.3
@@ -165,6 +166,7 @@ class _Action:
     click_text: Any = None        # 點在文字上時：text_spot.ClickText
 
     def render(self, options: CodegenOptions) -> list[str]:
+        """把這個動作寫成程式碼（一行或幾行）：點擊、按鍵、打字、滾輪、移動，或已經寫好的程式碼。"""
         if self.kind == "click":
             plain = _click_code(self.button, self.x, self.y, self.count)
             if self.click_text is not None and options.use_click_text:
@@ -194,6 +196,7 @@ class _Action:
 
 
 def _click_code(button: str, x: int, y: int, count: int) -> str:
+    """點擊的程式碼：依按鍵與次數選最好讀的函式（click、double_click、right_click……）。"""
     if button == "left":
         if count == 1:
             return f"click({x}, {y})"
@@ -221,6 +224,7 @@ def _click_text_code(found, button: str, count: int, plain: str) -> list[str]:
 
 @dataclass
 class _Modifier:
+    """按下中的修飾鍵（Ctrl、Shift、Alt、Win）：要等放開時才知道它是單獨按的，還是組合鍵的一部分。"""
     t: float
     used: bool = False            # 已經用在組合鍵、文字或滑鼠操作上
     emitted_down: bool = False    # 已經產生 key_down（放開時要產生 key_up）
@@ -230,6 +234,7 @@ class _Builder:
     """依時間順序處理事件，產生 _Action 清單。"""
 
     def __init__(self, recording: Recording, options: CodegenOptions):
+        """recording：錄製結果；options：產生程式碼的選項。下面這些欄位記錄處理事件過程中的狀態。"""
         self.rec = recording
         self.opt = options
         self.actions: list[_Action] = []
@@ -292,6 +297,7 @@ class _Builder:
         self.pending_moves.clear()
 
     def _flush_moves(self, until: float) -> None:
+        """下一個動作要開始了：決定之前累積的滑鼠移動要不要輸出（有勾「記錄移動軌跡」才輸出）。"""
         moves, self.pending_moves = self.pending_moves, []
         if self.opt.record_moves:
             self._emit_moves(moves, until)
@@ -408,6 +414,10 @@ class _Builder:
         self._press(ev.t, vk)
 
     def _modifier(self, name: str, ev: KeyEvent) -> None:
+        """
+        處理修飾鍵：按下時先記著；放開時，如果用過 key_down 就補 key_up，
+        沒和其他鍵一起用過就當成單獨按一下（例如按 Win 開開始功能表）。
+        """
         if ev.down:
             if name not in self.mods:
                 self.mods[name] = _Modifier(ev.t)
@@ -421,6 +431,7 @@ class _Builder:
             self._press(ev.t, ev.vk)  # 單獨按一下修飾鍵，例如按 Win 開開始功能表
 
     def _press(self, t: float, vk: int) -> None:
+        """按一個鍵：和上一個按同一個鍵、而且間隔很短時合併成 press(..., times=N)。"""
         last = self._last()
         if (last is not None and last.kind == "press" and last.key == vk
                 and t - last.end <= MERGE_GAP):
@@ -432,6 +443,7 @@ class _Builder:
         self._add(_Action(t, t, "press", key=vk))
 
     def _text(self, t: float, ch: str) -> None:
+        """打一個字：和上一段文字間隔很短時接在後面，合併成一個 type_text()。"""
         last = self._last()
         if last is not None and last.kind == "text" and t - last.end <= TEXT_GAP:
             last.text += ch
@@ -456,6 +468,7 @@ class _Builder:
         moves, self.drag_moves = self.drag_moves, []
         distance = max(abs(ev.x - start.x), abs(ev.y - start.y))
 
+        # 按下和放開的位置差不多：是點擊（可能和上一次點擊合併成雙擊）；否則是拖曳
         if distance <= self.rec.drag_threshold:
             last = self._last()
             if (last is not None and last.kind == "click" and last.button == ev.button
@@ -483,6 +496,7 @@ class _Builder:
                 f"drag(({start.x}, {start.y}), ({ev.x}, {ev.y}){button_arg}, duration={duration})"]))
 
     def _wheel(self, ev: WheelEvent) -> None:
+        """滾輪：同方向、同位置附近、間隔很短的連續滾動合併成一個 scroll()。"""
         last = self._last()
         if (last is not None and last.kind == "scroll" and last.horizontal == ev.horizontal
                 and (last.delta > 0) == (ev.delta > 0) and ev.t - last.end <= MERGE_GAP

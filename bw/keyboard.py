@@ -25,6 +25,7 @@ def _send_inputs(inputs: list[w32.INPUT]) -> None:
     """一次送出多個輸入事件（同一批事件不會被其他輸入插隊）。"""
     if not inputs:
         return
+    # SendInput 要的是 C 陣列：(INPUT * n) 建立陣列型別，再把每個事件填進去
     array = (w32.INPUT * len(inputs))(*inputs)
     sent = w32.SendInput(len(inputs), array, ctypes.sizeof(w32.INPUT))
     if sent != len(inputs):
@@ -41,10 +42,12 @@ def _key_input(vk: int, up: bool) -> w32.INPUT:
     """
     flags = w32.KEYEVENTF_KEYUP if up else 0
     if is_extended(vk):
+        # 方向鍵、Insert、Delete、右邊的 Ctrl/Alt 等是「延伸鍵」，少了這個旗標會被當成數字鍵盤的鍵
         flags |= w32.KEYEVENTF_EXTENDEDKEY
     scan = scan_code(vk)
     if config.key_mode == "scancode":
         flags |= w32.KEYEVENTF_SCANCODE
+        # 最後一個欄位 dwExtraInfo 標上 BW_INPUT_TAG，錄製器才分得出這是腳本送的
         ki = w32.KEYBDINPUT(0, scan, flags, 0, w32.BW_INPUT_TAG)
     else:
         ki = w32.KEYBDINPUT(vk, scan, flags, 0, w32.BW_INPUT_TAG)
@@ -69,6 +72,11 @@ _auto_shift_for: set[int] = set()
 
 
 def _down(spec: KeySpec) -> None:
+    """
+    按下一個鍵。需要 Shift 的字（例如大寫 A、!）會先補按 Shift，並記下來等放開時一起放。
+
+    GetAsyncKeyState 的最高位元（0x8000）代表「現在按著」：Shift 已經按著就不重複按，也不記錄。
+    """
     if spec.shift and not (w32.GetAsyncKeyState(VK_SHIFT) & 0x8000):
         _send_inputs([_key_input(VK_SHIFT, up=False)])
         _held_keys.add(VK_SHIFT)
@@ -78,6 +86,7 @@ def _down(spec: KeySpec) -> None:
 
 
 def _up(spec: KeySpec) -> None:
+    """放開一個鍵；如果按下時有自動補按 Shift，這裡一併放開 Shift。"""
     _send_inputs([_key_input(spec.vk, up=True)])
     _held_keys.discard(spec.vk)
     if spec.vk in _auto_shift_for:
@@ -131,6 +140,7 @@ def hotkey(*keys: str | int) -> None:
         raise ValueError("hotkey 至少需要一個按鍵")
     specs = [resolve_key(k) for k in keys]
     runtime.checkpoint()
+    # 記錄已經按下的鍵，被中途停止時只放開真的按下去的
     pressed: list[KeySpec] = []
     try:
         for spec in specs:
@@ -234,6 +244,7 @@ def is_pressed(key: str | int) -> bool:
 
 def release_all() -> None:
     """放開腳本按著沒放的所有按鍵。腳本結束時會自動呼叫。"""
+    # 用 list() 複製一份再走訪，迴圈裡會從 _held_keys 移除元素
     for vk in list(_held_keys):
         try:
             _send_inputs([_key_input(vk, up=True)])
@@ -243,4 +254,5 @@ def release_all() -> None:
     _auto_shift_for.clear()
 
 
+# 腳本結束（正常結束、出錯或被停止）時自動放開所有按鍵，避免「卡鍵」
 runtime.register_cleanup(release_all)

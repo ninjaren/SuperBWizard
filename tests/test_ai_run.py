@@ -41,6 +41,7 @@ def _ai_write(state: AiState, library: ScriptLibrary, name: str, code: str) -> N
 
 
 def test_user_scripts_never_need_confirm(lib):
+    """使用者自己改的腳本：執行前不用確認。"""
     state = AiState(lib.root)
     info = lib.create("自己的", "log(1)\n")
     info.main_file.write_text("log(2)\n", encoding="utf-8")         # 使用者自己改的
@@ -48,6 +49,7 @@ def test_user_scripts_never_need_confirm(lib):
 
 
 def test_ai_changes_need_confirm_until_approved(lib):
+    """AI 改過的腳本要確認；確認過的版本是 AI 第一次修改前的版本，確認後就不用再問。"""
     state = AiState(lib.root)
     lib.create("s", "log('使用者')\n")
     _ai_write(state, lib, "s", "log('AI 1')\n")
@@ -68,6 +70,7 @@ def test_ai_changes_need_confirm_until_approved(lib):
 
 
 def test_new_script_by_ai_and_revert(lib):
+    """AI 新建的腳本沒有確認過的版本；使用者把內容改回確認過的版本時，就不用再確認。"""
     state = AiState(lib.root)
     _ai_write(state, lib, "新的", "log('AI')\n")
     folder = lib.get("新的").folder
@@ -86,6 +89,7 @@ def test_new_script_by_ai_and_revert(lib):
 
 
 def test_state_counts_all_python_files_and_follows_rename(lib):
+    """所有 .py 檔都算（其他檔案不算），而且腳本改名後紀錄跟著走。"""
     state = AiState(lib.root)
     info = lib.create("多檔", "import helper\n")
     state.before_write("多檔", info.folder)
@@ -104,6 +108,7 @@ def test_state_counts_all_python_files_and_follows_rename(lib):
 
 
 def test_confirm_required_setting(tmp_path):
+    """settings.ini 的 ai/confirm：沒有設定或讀不懂時預設要確認。"""
     root = tmp_path / "scripts"
     assert confirm_required(root) is True                    # 沒有設定檔：預設要確認
     (tmp_path / "settings.ini").write_text("[ai]\nconfirm=false\n", encoding="utf-8")
@@ -132,6 +137,7 @@ def test_run_result_shortens_long_logs():
 
 
 def test_cli_refuses_unconfirmed_script(lib, capsys):
+    """命令列不能執行 AI 改過、還沒確認的腳本；確認後就可以。"""
     from bwapp import cli
 
     state = AiState(lib.root)
@@ -144,6 +150,7 @@ def test_cli_refuses_unconfirmed_script(lib, capsys):
 
 
 def test_level_two_tools_hidden_without_permission():
+    """沒有開放第二級權限時看不到執行、排程工具；工具標註與時間上限正確。"""
     names = {t["name"] for t in tools.list_tools(1)}
     assert "run_script" not in names and "set_schedules" not in names
     run = next(t for t in tools.list_tools(2) if t["name"] == "run_script")
@@ -191,6 +198,7 @@ def _dialog(window):
 
 
 def test_ai_runs_users_own_script_without_asking(gui, backend):
+    """AI 執行使用者自己的腳本：不跳確認，日誌與結果都正確。"""
     result = _call(backend, "run_script", {"name": "舊腳本"})
     data = result["structuredContent"]
     assert not result["isError"] and data["status"] == "finished"
@@ -200,6 +208,7 @@ def test_ai_runs_users_own_script_without_asking(gui, backend):
 
 
 def test_ai_changed_script_asks_first(gui, backend):
+    """AI 改過的腳本：清單上有 🤖 標記；AI 要執行時先問使用者，拒絕就不執行，同意就執行並記為已確認。"""
     code = "from bw import *\nlog('AI 寫的')\n"
     assert not _call(backend, "write_script", {"name": "AI腳本", "code": code})["isError"]
     _wait_until(lambda: gui._item_for("AI腳本") is not None)
@@ -242,6 +251,7 @@ def test_ai_changed_script_asks_first(gui, backend):
 
 
 def test_unattended_and_user_runs_of_unconfirmed_script(gui, backend):
+    """還沒確認的腳本：排程不執行並說明原因；使用者按執行時也要先確認。"""
     _call(backend, "write_script", {"name": "排程的", "code": "from bw import *\nlog('排程')\n"})
     # 排程：不執行，日誌說明原因
     gui._enqueue("排程的", "排程：每天 08:00")
@@ -263,6 +273,7 @@ def test_unattended_and_user_runs_of_unconfirmed_script(gui, backend):
 
 
 def test_confirmation_can_be_turned_off(gui, backend):
+    """關掉確認後，AI 改過的腳本直接執行。"""
     gui.settings.setValue("ai/confirm", False)
     _call(backend, "write_script", {"name": "免確認", "code": "from bw import *\nlog('直接')\n"})
     result = _call(backend, "run_script", {"name": "免確認"})
@@ -270,6 +281,7 @@ def test_confirmation_can_be_turned_off(gui, backend):
 
 
 def test_errors_timeout_and_stop(gui, backend):
+    """腳本出錯時回報錯誤行與訊息；超過時間限制時停止腳本並回報 timeout。"""
     gui.settings.setValue("ai/confirm", False)
     _call(backend, "write_script", {"name": "錯誤", "code": "from bw import *\nlog('a')\n\nundefined_name()\n"})
     data = _call(backend, "run_script", {"name": "錯誤"})["structuredContent"]
@@ -293,6 +305,7 @@ def test_errors_timeout_and_stop(gui, backend):
 
 
 def test_run_code(gui, backend):
+    """run_code：先讓使用者看程式碼，同意後執行並回傳日誌；暫存的腳本用完就刪掉。"""
     thread, box = _start_call(backend, "run_code", {"code": "log('一小段', 1 + 1)"})
     dialog = _dialog(gui)
     assert "log('一小段', 1 + 1)" in dialog.body.toPlainText()
@@ -310,6 +323,7 @@ def test_run_code(gui, backend):
 
 
 def test_cancel_and_disconnect(gui, backend):
+    """AI 取消呼叫時關閉確認對話框；使用者「中斷並暫停」時停止 AI 啟動的腳本。"""
     # AI 工具取消：關閉還在等的確認對話框
     thread, box = _start_call(backend, "run_code", {"code": "log('x')"}, call_id="7")
     _dialog(gui)
@@ -329,6 +343,7 @@ def test_cancel_and_disconnect(gui, backend):
 
 
 def test_schedules(gui, backend):
+    """set_schedules：格式錯誤直接回報；正確的要使用者確認，拒絕不改、同意才套用。"""
     assert _call(backend, "list_schedules", {})["structuredContent"]["scripts"] == []
     bad = _call(backend, "set_schedules", {"name": "舊腳本", "schedules": [{"kind": "daily", "time": "25:00"}]})
     assert bad["isError"] and "第 1 個排程有誤" in bad["content"][0]["text"]
@@ -352,6 +367,7 @@ def test_schedules(gui, backend):
 
 
 def test_permission_toggle_hides_level_two(gui, backend):
+    """使用者關掉第二級權限：通知 AI 工具清單改變，執行工具消失、呼叫也被拒絕。"""
     changed = threading.Event()
     backend.on_tools_changed = changed.set
     gui.ai.set_options(True, False, True)

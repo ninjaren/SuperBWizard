@@ -14,6 +14,7 @@ import ctypes
 from ctypes import wintypes
 
 # use_last_error=True：呼叫失敗時可以用 ctypes.get_last_error() 取得錯誤碼
+# user32：視窗與輸入；kernel32：行程與執行緒；gdi32：繪圖與截圖
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -152,6 +153,7 @@ DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 # 結構
 # ---------------------------------------------------------------------------
 class MOUSEINPUT(ctypes.Structure):
+    """SendInput 用的滑鼠事件：dx/dy 是座標或移動量，dwFlags 說明是移動、按下還是放開。"""
     _fields_ = [
         ("dx", wintypes.LONG),
         ("dy", wintypes.LONG),
@@ -163,6 +165,7 @@ class MOUSEINPUT(ctypes.Structure):
 
 
 class KEYBDINPUT(ctypes.Structure):
+    """SendInput 用的鍵盤事件：wVk 是虛擬鍵碼，wScan 是掃描碼（KEYEVENTF_UNICODE 時放文字）。"""
     _fields_ = [
         ("wVk", wintypes.WORD),
         ("wScan", wintypes.WORD),
@@ -173,6 +176,7 @@ class KEYBDINPUT(ctypes.Structure):
 
 
 class HARDWAREINPUT(ctypes.Structure):
+    """SendInput 用的其他硬體事件；本程式不用，但 INPUT 的聯合體一定要包含它，大小才正確。"""
     _fields_ = [
         ("uMsg", wintypes.DWORD),
         ("wParamL", wintypes.WORD),
@@ -181,16 +185,19 @@ class HARDWAREINPUT(ctypes.Structure):
 
 
 class _INPUTUNION(ctypes.Union):
+    """INPUT 裡的聯合體：同一塊記憶體依 type 解讀成滑鼠、鍵盤或硬體事件。"""
     _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
 
 
 class INPUT(ctypes.Structure):
+    """SendInput 的一筆輸入事件：type 說明是滑鼠還是鍵盤，內容放在聯合體裡。"""
     # _anonymous_ 讓我們可以直接寫 inp.mi 而不是 inp.u.mi
     _anonymous_ = ("u",)
     _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
 
 
 class GUITHREADINFO(ctypes.Structure):
+    """GetGUIThreadInfo 的結果：某個執行緒目前的作用中視窗、鍵盤焦點所在的控制項、輸入游標位置等。"""
     _fields_ = [
         ("cbSize", wintypes.DWORD),
         ("flags", wintypes.DWORD),
@@ -205,6 +212,7 @@ class GUITHREADINFO(ctypes.Structure):
 
 
 class BITMAPINFOHEADER(ctypes.Structure):
+    """點陣圖格式說明（寬、高、每像素幾位元）。截圖時用它告訴 GetDIBits 要什麼格式的像素資料。"""
     _fields_ = [
         ("biSize", wintypes.DWORD),
         ("biWidth", wintypes.LONG),
@@ -221,6 +229,7 @@ class BITMAPINFOHEADER(ctypes.Structure):
 
 
 class BITMAPINFO(ctypes.Structure):
+    """點陣圖格式說明加上色盤；32 位元色彩不需要色盤，但結構還是要保留這個欄位。"""
     _fields_ = [("bmiHeader", BITMAPINFOHEADER), ("bmiColors", wintypes.DWORD * 3)]
 
 
@@ -344,6 +353,7 @@ VK_CAPITAL = 0x14
 
 
 class KBDLLHOOKSTRUCT(ctypes.Structure):
+    """低階鍵盤勾子收到的事件資料：哪個鍵、掃描碼、旗標（是否放開、是否為程式模擬）。"""
     _fields_ = [
         ("vkCode", wintypes.DWORD),
         ("scanCode", wintypes.DWORD),
@@ -354,6 +364,7 @@ class KBDLLHOOKSTRUCT(ctypes.Structure):
 
 
 class MSLLHOOKSTRUCT(ctypes.Structure):
+    """低階滑鼠勾子收到的事件資料：螢幕座標、滾輪量或 X 鍵編號、旗標。"""
     _fields_ = [
         ("pt", wintypes.POINT),
         ("mouseData", wintypes.DWORD),   # 滾輪：高 16 位元是滾動量；X 鍵：高 16 位元是哪一顆
@@ -410,6 +421,7 @@ def make_lparam(low: int, high: int) -> int:
     return ((high & 0xFFFF) << 16) | (low & 0xFFFF)
 
 
+# 記錄是否已經設定過 DPI 感知；Windows 只允許設定一次，第二次會失敗
 _dpi_initialized = False
 
 
@@ -438,6 +450,7 @@ def enable_dpi_awareness() -> None:
         pass
     try:
         # 最舊的方式：System DPI aware
+        # Win7：只認得主螢幕的縮放比例，多螢幕不同縮放時仍可能有偏差
         user32.SetProcessDPIAware()
     except AttributeError:
         pass

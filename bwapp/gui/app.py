@@ -70,6 +70,12 @@ def _claim_instance(library: ScriptLibrary):
 
 
 def run(argv: list[str] | None = None, scripts_dir: str | None = None, start_in_tray: bool = False) -> int:
+    """
+    啟動圖形介面，直到使用者結束程式才返回（回傳結束代碼）。
+
+    argv：給 QApplication 的參數；scripts_dir：腳本資料夾（None = 預設位置）；
+    start_in_tray：只放在系統匣、不顯示主視窗（登入時自動啟動用）。
+    """
     app = create_app(argv)
     library = ScriptLibrary(scripts_dir)
     library.root.mkdir(parents=True, exist_ok=True)
@@ -97,6 +103,7 @@ def run(argv: list[str] | None = None, scripts_dir: str | None = None, start_in_
     app.setQuitOnLastWindowClosed(False)
     window = MainWindow(library, settings_for(library))
     window.quit_app_on_close = True
+    # 具名管道伺服器：接收命令列（工作排程器）、第二次開啟的程式與 AI 工具的請求
     server = InstanceServer(library.root, window.handle_instance_message, window,
                             session_handler=window.ai.accept_session)
     if not server.listen():

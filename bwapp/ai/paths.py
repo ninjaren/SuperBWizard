@@ -32,26 +32,32 @@ def data_dir(root: str | Path) -> Path:
 
 
 def history_dir(root: str | Path) -> Path:
+    """AI 覆寫檔案前的備份放這裡（ai_history\\<腳本>\\）。"""
     return data_dir(root) / HISTORY_FOLDER
 
 
 def approved_dir(root: str | Path) -> Path:
+    """使用者最後一次確認過的版本放這裡，確認對話框拿來和目前內容比對差異。"""
     return data_dir(root) / APPROVED_FOLDER
 
 
 def run_code_dir(root: str | Path) -> Path:
+    """run_code 工具的暫存腳本放這裡。"""
     return data_dir(root) / RUN_CODE_FOLDER
 
 
 def state_path(root: str | Path) -> Path:
+    """記錄「哪些腳本被 AI 改過、還沒確認」的檔案。"""
     return data_dir(root) / STATE_FILE
 
 
 def ai_log_path(root: str | Path) -> Path:
+    """AI 每個動作的紀錄檔。"""
     return data_dir(root) / "logs" / "ai.log"
 
 
 def settings_path(root: str | Path) -> Path:
+    """設定檔 settings.ini 的位置（AI 接口是否開啟、權限等級都存在這裡）。"""
     return data_dir(root) / "settings.ini"
 
 

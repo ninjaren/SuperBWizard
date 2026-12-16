@@ -46,21 +46,29 @@ class _LineNumberArea(QWidget):
     """編輯器左側顯示行號的區域。"""
 
     def __init__(self, editor: CodeEditor):
+        """editor：所屬的編輯器（行號的內容與畫法都由編輯器決定）。"""
         super().__init__(editor)
         self._editor = editor
 
     def sizeHint(self) -> QSize:  # noqa: N802
+        """建議寬度：跟著編輯器的行數變化。"""
         return QSize(self._editor.line_number_width(), 0)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        """重畫時交給編輯器畫行號（它才知道目前顯示哪幾行）。"""
         self._editor.paint_line_numbers(event)
 
 
 class CodeEditor(QPlainTextEdit):
+    """
+    腳本編輯器：在 QPlainTextEdit 上加了行號、語法上色、目前行／執行行／錯誤行的背景標示，
+    以及寫 Python 常用的編輯功能（Tab 縮排、自動縮排、Ctrl+/ 註解、Backspace 刪一層縮排）。
+    """
     # 游標所在行號改變時發出（從 1 開始），給狀態列顯示用
     cursor_line_changed = Signal(int, int)
 
     def __init__(self, parent: QWidget | None = None):
+        """設定等寬字型、不自動換行、Tab 寬度 4 個空白，並接上行號區與游標事件。"""
         super().__init__(parent)
         self.setFont(editor_font())
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -80,24 +88,29 @@ class CodeEditor(QPlainTextEdit):
     # 行號
     # -----------------------------------------------------------------------
     def line_number_width(self) -> int:
+        """行號區要多寬：至少 3 位數，行數更多時跟著變寬。"""
         digits = max(3, len(str(self.blockCount())))
         return 12 + self.fontMetrics().horizontalAdvance("9") * digits
 
     def _update_margin(self, _count: int = 0) -> None:
+        """行數改變時，把文字區左邊留出行號區的寬度。"""
         self.setViewportMargins(self.line_number_width(), 0, 0, 0)
 
     def _update_line_area(self, rect: QRect, dy: int) -> None:
+        """文字區捲動或重畫時，行號區跟著捲動（dy）或重畫對應的範圍。"""
         if dy:
             self._line_area.scroll(0, dy)
         else:
             self._line_area.update(0, rect.y(), self._line_area.width(), rect.height())
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        """編輯器大小改變時，行號區的高度跟著改變。"""
         super().resizeEvent(event)
         cr = self.contentsRect()
         self._line_area.setGeometry(QRect(cr.left(), cr.top(), self.line_number_width(), cr.height()))
 
     def paint_line_numbers(self, event: QPaintEvent) -> None:
+        """畫行號：只畫看得見的那幾行。執行中的行畫綠色 ▶，錯誤的行畫紅色 ✖。"""
         painter = QPainter(self._line_area)
         painter.fillRect(event.rect(), QColor("#F3F3F3"))
         block = self.firstVisibleBlock()
@@ -127,6 +140,7 @@ class CodeEditor(QPlainTextEdit):
     # 行背景標示
     # -----------------------------------------------------------------------
     def _line_selection(self, line: int, color: QColor) -> QTextEdit.ExtraSelection | None:
+        """建立「整行背景色」的標示（ExtraSelection）；行號不存在時回傳 None。"""
         block = self.document().findBlockByNumber(line - 1)
         if not block.isValid():
             return None
@@ -137,6 +151,7 @@ class CodeEditor(QPlainTextEdit):
         return sel
 
     def _refresh_selections(self) -> None:
+        """重新套用所有行背景標示：目前行、錯誤行、執行行。"""
         selections = []
         current = self._line_selection(self.textCursor().blockNumber() + 1, COLOR_CURRENT_LINE)
         if current:
@@ -151,6 +166,7 @@ class CodeEditor(QPlainTextEdit):
         self._line_area.update()
 
     def _on_cursor_moved(self) -> None:
+        """游標移動：更新目前行的標示，並通知狀態列顯示行號、欄號。"""
         self._refresh_selections()
         cursor = self.textCursor()
         self.cursor_line_changed.emit(cursor.blockNumber() + 1, cursor.positionInBlock() + 1)
@@ -172,6 +188,7 @@ class CodeEditor(QPlainTextEdit):
             self._ensure_line_visible(line)
 
     def _ensure_line_visible(self, line: int) -> None:
+        """那一行不在畫面上時，捲動到讓它出現在畫面中間附近。"""
         block = self.document().findBlockByNumber(line - 1)
         if not block.isValid():
             return
@@ -193,6 +210,12 @@ class CodeEditor(QPlainTextEdit):
     # 編輯功能
     # -----------------------------------------------------------------------
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        """
+        攔下幾個按鍵做程式編輯器的行為，其他按鍵交給原本的處理。
+
+        Tab：插入 4 個空白（有選取時整段縮排）；Shift+Tab：減少縮排；Enter：自動縮排；
+        Backspace：刪一層縮排；Ctrl+/：切換註解。
+        """
         key = event.key()
         mods = event.modifiers()
         cursor = self.textCursor()
@@ -233,12 +256,14 @@ class CodeEditor(QPlainTextEdit):
         before = cursor.block().text()[: cursor.positionInBlock()]
         if not before or before.strip(" "):
             return False
+        # 刪到上一個 4 的倍數的位置（例如 6 個空白刪 2 個，8 個刪 4 個）
         remove = len(before) % len(INDENT) or len(INDENT)
         cursor.movePosition(QTextCursor.MoveOperation.Left, QTextCursor.MoveMode.KeepAnchor, remove)
         cursor.removeSelectedText()
         return True
 
     def _selected_blocks(self) -> tuple[int, int]:
+        """選取範圍涵蓋的第一行與最後一行（從 0 起算）；沒有選取時是游標所在的那一行。"""
         cursor = self.textCursor()
         doc = self.document()
         start = doc.findBlock(cursor.selectionStart()).blockNumber()
@@ -284,6 +309,7 @@ class CodeEditor(QPlainTextEdit):
             c = QTextCursor(block)
             if all_commented:
                 c.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.MoveAnchor, indent)
+                # 取消註解：「# 」連同後面的空白一起刪，只有「#」就只刪一個字
                 width = 2 if text[indent:indent + 2] == "# " else 1
                 c.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor, width)
                 c.removeSelectedText()

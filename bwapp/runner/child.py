@@ -26,11 +26,13 @@ class _QueueWriter:
     """
 
     def __init__(self, queue: Any, level: str):
+        """queue：送回主程式的訊息佇列；level：這些輸出的等級（stdout 是 info，stderr 是 error）。"""
         self._queue = queue
         self._level = level
         self._buffer = ""
 
     def write(self, text: str) -> int:
+        """收到輸出：每遇到換行就送出一行，剩下不完整的部分先留著。回傳寫入的字數（和檔案的 write 一樣）。"""
         self._buffer += text
         while "\n" in self._buffer:
             line, self._buffer = self._buffer.split("\n", 1)
@@ -38,11 +40,13 @@ class _QueueWriter:
         return len(text)
 
     def flush(self) -> None:
+        """把暫存中還沒換行的部分也送出去。"""
         if self._buffer:
             self._queue.put(("log", self._level, self._buffer, time.time()))
             self._buffer = ""
 
     def isatty(self) -> bool:
+        """不是終端機（有些套件會依這個決定要不要輸出顏色碼）。"""
         return False
 
 
@@ -81,24 +85,27 @@ class _LineTracer:
     INTERVAL = 0.1
 
     def __init__(self, script_file: str, queue: Any):
+        """script_file：使用者腳本的完整路徑（只追蹤這個檔案）；queue：送回主程式的訊息佇列。"""
         self._file = script_file
         self._queue = queue
         self._line = 0
         self._running = False
 
     def _global_trace(self, frame, event, arg):
-        # 每進入一個新的函式都會呼叫這裡；不是腳本檔案的就回傳 None（不追蹤那個函式內部）
+        """每進入一個新的函式都會被呼叫：只追蹤腳本檔案裡的函式，其他的回傳 None 不追蹤內部。"""
         if frame.f_code.co_filename != self._file:
             return None
         self._line = frame.f_lineno
         return self._local_trace
 
     def _local_trace(self, frame, event, arg):
+        """腳本檔案裡的函式每執行一行都會呼叫這裡：只記下行號（要非常快）。"""
         if event == "line":
             self._line = frame.f_lineno
         return self._local_trace
 
     def _report_loop(self) -> None:
+        """背景執行緒：每 INTERVAL 秒看一次行號，有變才送給主程式。"""
         last = 0
         while self._running:
             line = self._line
@@ -108,6 +115,7 @@ class _LineTracer:
             time.sleep(self.INTERVAL)
 
     def start(self) -> None:
+        """開始追蹤（回報執行緒與 settrace）。"""
         import threading
 
         self._running = True
@@ -115,6 +123,7 @@ class _LineTracer:
         sys.settrace(self._global_trace)
 
     def stop(self) -> None:
+        """停止追蹤。"""
         sys.settrace(None)
         self._running = False
 

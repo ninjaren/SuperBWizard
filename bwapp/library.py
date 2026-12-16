@@ -101,7 +101,13 @@ def save_meta(folder: Path, meta: dict[str, Any]) -> None:
 
 
 class ScriptLibrary:
+    """
+    腳本庫：一個資料夾，裡面每個子資料夾是一個腳本（有 main.py 才算）。
+
+    負責列出、建立、改名、刪除腳本與讀寫 meta.json；資料夾名稱就是腳本名稱。
+    """
     def __init__(self, root: str | Path | None = None):
+        """root：腳本資料夾；不給就用預設位置（程式旁邊的 scripts\\）。"""
         self.root = Path(root).resolve() if root else default_scripts_root()
 
     def list(self) -> list[ScriptInfo]:

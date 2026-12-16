@@ -37,14 +37,17 @@ class Region(NamedTuple):
 
     @property
     def right(self) -> int:
+        """右邊界（不含）：left + width。"""
         return self.left + self.width
 
     @property
     def bottom(self) -> int:
+        """下邊界（不含）：top + height。"""
         return self.top + self.height
 
     @property
     def center(self) -> Point:
+        """區域的中心點，常用來點擊找到的東西。"""
         return Point(self.left + self.width // 2, self.top + self.height // 2)
 
     def contains(self, x: int, y: int) -> bool:
@@ -66,6 +69,7 @@ def to_region(region: RegionLike | None) -> Region | None:
         return None
     if isinstance(region, Region):
         return region
+    # 一般的 tuple 或 list：轉成整數，順便擋掉寬高不合理的區域
     left, top, width, height = (int(v) for v in region)
     if width <= 0 or height <= 0:
         raise ValueError(f"區域的寬高必須大於 0：{region!r}")
@@ -79,5 +83,6 @@ def to_rgb(color: ColorLike) -> tuple[int, int, int]:
         if len(text) != 6:
             raise ValueError(f"顏色格式錯誤，應為 #RRGGBB：{color!r}")
         return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
+    # (r, g, b) 序列：轉成整數；數量不是 3 個時這裡會丟出 ValueError
     r, g, b = (int(v) for v in color)
     return r, g, b

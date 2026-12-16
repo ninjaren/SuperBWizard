@@ -45,6 +45,7 @@ def _with_texts(rec: Rec, texts: dict[int, str]):
 
 
 def test_click_on_text_becomes_click_text_with_fallback():
+    """點在文字上的點擊變成 click_text，找不到才點原本的座標；關掉選項就維持座標。"""
     recording = _with_texts(Rec().click(100, 200).wait(1).click(300, 400), {0: '按"確定"'})
     assert _body(recording) == [
         'if not click_text("按\\"確定\\"", region=(50, 180, 100, 40)):',
@@ -56,6 +57,7 @@ def test_click_on_text_becomes_click_text_with_fallback():
 
 
 def test_double_and_right_clicks_on_text():
+    """雙擊與右鍵點在文字上時，click_text 帶上 clicks、button 參數。"""
     recording = _with_texts(Rec().click(100, 200).click(101, 201), {0: "檔案"})
     assert _body(recording) == ['if not click_text("檔案", region=(50, 180, 100, 40), clicks=2):',
                                 "    double_click(100, 200)"]
@@ -65,12 +67,14 @@ def test_double_and_right_clicks_on_text():
 
 
 def test_click_keys_skip_drags_and_second_click():
+    """要截圖辨識的點擊：雙擊只算第一下，拖曳不算。"""
     rec = Rec().click(100, 200).click(101, 201).wait(1).click(10, 10, to=(300, 300)).wait(1).click(50, 60)
     keys = click_keys(rec.recording())
     assert [(x, y) for _t, x, y in keys] == [(100, 200), (50, 60)]   # 雙擊只算第一下；拖曳不算
 
 
 def test_script_notes_and_action_count():
+    """產生的腳本有說明註解、可以編譯；備用的 click 不算另一個動作。"""
     recording = _with_texts(Rec().click(100, 200), {0: "確定"})
     script = generate_script(recording, CodegenOptions(delay_mode="none"))
     assert "# 點在文字上的點擊會先用 click_text 找文字，找不到才點錄製時的座標" in script
@@ -100,6 +104,7 @@ def buttons():
 
 
 def test_find_click_text_on_a_button(buttons):
+    """點在按鈕上：找到按鈕上的文字，搜尋範圍在文字附近而且 find_text 找得到。"""
     found = text_spot.find_click_text(buttons, ORIGIN, Point(ORIGIN.x + 240, ORIGIN.y + 32))
     assert found is not None and found.text == "取消"
     # 搜尋範圍在文字附近，而且不超出截圖
@@ -109,6 +114,7 @@ def test_find_click_text_on_a_button(buttons):
 
 
 def test_find_click_text_rejects_ambiguous_and_blank(buttons):
+    """搜尋範圍裡有同樣的字在更前面（會點錯）、或點在空白處時，維持用座標。"""
     # 第一個「確定」：搜尋範圍內它就是第一個結果 → 可以用
     assert text_spot.find_click_text(buttons, ORIGIN, Point(ORIGIN.x + 40, ORIGIN.y + 32)).text == "確定"
     # 第二個「確定」：上面還有一個「確定」，click_text 會點到上面那個 → 改用座標
@@ -118,6 +124,7 @@ def test_find_click_text_rejects_ambiguous_and_blank(buttons):
 
 
 def test_find_click_texts_from_snapshots(buttons):
+    """從錄製的快照辨識每個點擊：回報進度，被取消時不辨識。"""
     rec = Rec().click(ORIGIN.x + 240, ORIGIN.y + 32).wait(1).click(ORIGIN.x + 150, ORIGIN.y + 60)
     recording = rec.recording()
     region = Region(ORIGIN.x, ORIGIN.y, 400, 120)
@@ -155,6 +162,7 @@ def test_record_dialog_switches_to_click_text(buttons):
 
 
 def test_record_dialog_without_snapshots():
+    """沒有快照可辨識時，對話框直接標示完成並停用「改用 click_text」。"""
     from bwapp.gui.app import create_app
     from bwapp.gui.recorder_ui import RecordResultDialog
 

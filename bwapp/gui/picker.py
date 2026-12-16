@@ -128,6 +128,7 @@ def window_at(x: int, y: int, exclude_pid: int | None = None) -> bw.Window | Non
 # ---------------------------------------------------------------------------
 @dataclass
 class WindowInfo:
+    """抓取當下游標底下那個視窗的資料（先記下來：結果對話框打開時，視窗可能已經移動或關閉）。"""
     hwnd: int
     title: str
     class_name: str
@@ -138,6 +139,7 @@ class WindowInfo:
 
     @classmethod
     def of(cls, w: bw.Window) -> WindowInfo | None:
+        """從 bw.Window 取出需要的資料；視窗剛好關掉時回傳 None。"""
         try:
             return cls(w.hwnd, w.title, w.class_name, w.process_name,
                        w.client_to_screen(0, 0), w.client_size, w.rect)
@@ -157,6 +159,7 @@ class WindowInfo:
 
 @dataclass
 class PickResult:
+    """一次抓取的結果：點了哪裡（或框了哪裡）、那裡的顏色、底下的視窗，以及截下來的圖片。"""
     mode: str                         # "point"、"region" 或 "text"
     point: Point                      # 點選的位置；region／text 模式為範圍左上角
     color: tuple[int, int, int]       # 點選位置（region／text 為中心點）的顏色
@@ -169,6 +172,7 @@ class PickResult:
 
     @property
     def color_hex(self) -> str:
+        """顏色的 #RRGGBB 寫法。"""
         r, g, b = self.color
         return f"#{r:02X}{g:02X}{b:02X}"
 
@@ -215,6 +219,7 @@ def _quote(text: str) -> str:
 
 
 def _find_window_code(win: WindowInfo) -> str:
+    """產生找到這個視窗的程式碼：有標題就用標題加類別名稱，沒有標題就只用類別名稱。"""
     if win.title:
         return f"w = Window.find(title={_quote(win.title)}, class_name={_quote(win.class_name)})"
     return f"w = Window.find(class_name={_quote(win.class_name)})"
@@ -222,12 +227,14 @@ def _find_window_code(win: WindowInfo) -> str:
 
 @dataclass
 class Snippet:
+    """結果對話框裡可以選的一段程式碼：label 是清單上的說明，code 是要插入的程式碼。"""
     label: str
     code: str
     needs_image: bool = False   # 插入前要先把圖片存檔
 
 
 def _region_code(r: Region) -> str:
+    """範圍寫成程式碼裡的 tuple：(left, top, width, height)。"""
     return f"({r.left}, {r.top}, {r.width}, {r.height})"
 
 
@@ -362,6 +369,10 @@ class _Overlay(QWidget):
     MAGNIFY_SCALE = 9       # 放大倍率
 
     def __init__(self, picker: ScreenPicker, screen: QScreen, physical: Region, image: QImage):
+        """
+        picker：控制抓取流程的物件；screen：要蓋住的螢幕；physical：這個螢幕的實體像素範圍；
+        image：開始抓取時截下的這個螢幕的畫面（覆蓋視窗畫的是這張靜止的圖，不是即時畫面）。
+        """
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.Tool)
         self._picker = picker
@@ -380,19 +391,23 @@ class _Overlay(QWidget):
 
     # --- 事件：一律轉給 picker 處理，座標用 GetCursorPos 的實體像素 ---
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """滑鼠移動：通知 picker 更新游標位置與底下的視窗。"""
         self._picker.on_move(bw.position())
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """按下左鍵：開始點選或框選；按其他鍵（右鍵）= 取消。"""
         if event.button() == Qt.MouseButton.LeftButton:
             self._picker.on_press(bw.position())
         else:
             self._picker.cancel()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """放開左鍵：完成點選或框選。"""
         if event.button() == Qt.MouseButton.LeftButton:
             self._picker.on_release(bw.position())
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        """Esc 取消；其他按鍵（方向鍵微調、Enter 確定）交給 picker。"""
         if event.key() == Qt.Key.Key_Escape:
             self._picker.cancel()
         else:
@@ -400,6 +415,7 @@ class _Overlay(QWidget):
 
     # --- 繪圖 ---
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        """畫出截圖，再疊上框選範圍（範圍外變暗）、十字線與游標旁的資訊框。"""
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._pixmap)
         picker = self._picker
@@ -433,6 +449,7 @@ class _Overlay(QWidget):
         painter.end()
 
     def _draw_label(self, painter: QPainter, pos: QPoint, text: str) -> None:
+        """畫一個黑底白字的小標籤（例如框選範圍的大小）。"""
         font = QFont(self.font())
         font.setPointSize(10)
         painter.setFont(font)
@@ -511,6 +528,7 @@ class ScreenPicker(QObject):
     DRAG_THRESHOLD = 4   # 移動超過幾個像素才算拖曳
 
     def __init__(self, parent: QObject | None = None):
+        """建立抓取控制器；要呼叫 start() 才會真的開始。"""
         super().__init__(parent)
         self.mode = "point"
         self.cursor: Point | None = None
@@ -527,6 +545,7 @@ class ScreenPicker(QObject):
 
     @property
     def active(self) -> bool:
+        """是否正在抓取中（覆蓋視窗開著）。"""
         return bool(self._overlays)
 
     @property
@@ -544,6 +563,7 @@ class ScreenPicker(QObject):
         self._press = None
         vs = bw.virtual_screen()
         self._origin = Point(vs.left, vs.top)
+        # 先截下整個虛擬桌面：覆蓋視窗上畫的是這張圖，抓的座標、顏色也都從這張圖取，所以結果跟使用者看到的一致
         self._snapshot = bw.capture(vs)
 
         for screen in QGuiApplication.screens():
@@ -572,11 +592,13 @@ class ScreenPicker(QObject):
         sx0, sy0 = max(0, x0), max(0, y0)
         sx1, sy1 = min(sw, x0 + r.width), min(sh, y0 + r.height)
         if sx1 > sx0 and sy1 > sy0:
+            # 只複製「範圍和截圖重疊」的部分，其他地方維持黑色
             out[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = self._snapshot[sy0:sy1, sx0:sx1]
         return out
 
     # --- 截圖上的資訊 ---
     def color_at(self, p: Point) -> tuple[int, int, int]:
+        """截圖中某個螢幕座標的顏色 (r, g, b)；在截圖外面時回傳黑色。"""
         assert self._snapshot is not None
         x, y = p.x - self._origin.x, p.y - self._origin.y
         h, w = self._snapshot.shape[:2]
@@ -586,14 +608,17 @@ class ScreenPicker(QObject):
         return r, g, b
 
     def color_hex_at(self, p: Point) -> str:
+        """同 color_at，回傳 #RRGGBB 字串。"""
         r, g, b = self.color_at(p)
         return f"#{r:02X}{g:02X}{b:02X}"
 
     def magnifier_image(self, p: Point, radius: int) -> QImage:
+        """放大鏡用的小圖：以 p 為中心、邊長 radius*2+1 的範圍。"""
         size = radius * 2 + 1
         return _to_qimage(self._crop(Region(p.x - radius, p.y - radius, size, size)))
 
     def selection_region(self) -> Region | None:
+        """目前框選的範圍（按下的位置到游標的位置）；不是框選模式、還沒按下、或範圍太小時回傳 None。"""
         if not self.drag_mode or self._press is None or self.cursor is None:
             return None
         x0, x1 = sorted((self._press.x, self.cursor.x))
@@ -604,6 +629,7 @@ class ScreenPicker(QObject):
 
     # --- 事件處理 ---
     def on_move(self, p: Point) -> None:
+        """游標移動：記下位置、查詢底下的視窗（位置沒變就不重查），並重畫所有覆蓋視窗。"""
         self.cursor = p
         # 查詢視窗需要列舉所有視窗，位置沒變就不重查
         if p != self._last_window_query:
@@ -614,10 +640,12 @@ class ScreenPicker(QObject):
             overlay.update()
 
     def on_press(self, p: Point) -> None:
+        """按下左鍵：記下框選的起點。"""
         self._press = p
         self.on_move(p)
 
     def on_release(self, p: Point) -> None:
+        """放開左鍵：抓座標模式沒拖曳就是「點選」；框選模式有拖曳就是「框選完成」；其他情況重來。"""
         if self._press is None:
             return
         dragged = max(abs(p.x - self._press.x), abs(p.y - self._press.y)) >= self.DRAG_THRESHOLD
@@ -641,12 +669,14 @@ class ScreenPicker(QObject):
         if key in moves:
             dx, dy = moves[key]
             target = self.cursor.offset(dx, dy)
+            # 真的移動滑鼠，十字線與放大鏡才會跟著動
             w32.SetCursorPos(target.x, target.y)
             self.on_move(target)
         elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.mode == "point":
             self._finish(self._point_result(self.cursor))
 
     def _point_result(self, p: Point) -> PickResult:
+        """建立抓座標的結果，並附上點選位置附近的截圖（結果對話框用來辨識游標底下的文字）。"""
         # 附近的截圖：以點選位置為中心、裁到所在視窗裡，給結果對話框辨識「游標底下的文字」
         win = self._window_info_at(p)
         context = context_region(p, win, self.CONTEXT_SIZE)
@@ -654,19 +684,23 @@ class ScreenPicker(QObject):
                           context_image=self._crop(context), context_region=context)
 
     def _region_result(self, region: Region) -> PickResult:
+        """建立框選的結果：截下範圍內的圖片，顏色與視窗取範圍中心點的。"""
         image = self._crop(region)
         center = region.center
         return PickResult(self.mode, Point(region.left, region.top), self.color_at(center),
                           self._window_info_at(center), region=region, image=image)
 
     def _window_info_at(self, p: Point) -> WindowInfo | None:
+        """某個位置底下的視窗資料（略過 Button Wizard 自己的視窗）。"""
         w = window_at(p.x, p.y, exclude_pid=self._own_pid)
         return WindowInfo.of(w) if w else None
 
     def cancel(self) -> None:
+        """取消抓取（Esc 或右鍵）。"""
         self._finish(None)
 
     def _finish(self, result: PickResult | None) -> None:
+        """結束抓取：關閉所有覆蓋視窗、釋放截圖，發出 finished（取消時帶 None）。"""
         for overlay in self._overlays:
             overlay.close()
             overlay.deleteLater()
@@ -687,6 +721,12 @@ class PickResultDialog(QDialog):
     _TITLES: ClassVar[dict[str, str]] = {"point": "抓取結果", "region": "截取圖片", "text": "框選讀文字"}
 
     def __init__(self, result: PickResult, script_folder: Path | None, parent: QWidget | None = None):
+        """
+        result：抓取的結果；script_folder：目前腳本的資料夾（截取的圖片存到它的 images\\ 裡；沒有腳本時是 None）。
+
+        版面由上而下：位置與顏色資訊、截下的圖片、文字辨識結果、可以插入的程式碼清單、按鈕。
+        文字辨識在背景執行緒做，完成時才填入結果，對話框不會卡住。
+        """
         super().__init__(parent)
         self.result = result
         self.script_folder = script_folder
@@ -809,6 +849,7 @@ class PickResultDialog(QDialog):
 
     # --- 文字辨識結果 ---
     def _on_ocr_finished(self, lines: list[TextLine]) -> None:
+        """背景辨識完成：抓座標模式找出游標底下的那段文字；框選模式列出每一行。再重新產生程式碼清單。"""
         self.lines = lines
         if self.result.mode == "point":
             hit = text_spot.text_at(lines, self.result.point)
@@ -836,6 +877,7 @@ class PickResultDialog(QDialog):
         self._refresh_snippets()
 
     def _on_ocr_failed(self, message: str) -> None:
+        """背景辨識失敗：顯示原因，仍然讓使用者自己輸入要找的文字。"""
         self.ocr_status.setText(f"無法辨識文字：{message}")
         self.ocr_status.setStyleSheet("color:#B00020")
         if self.text_edit is not None:
@@ -852,11 +894,13 @@ class PickResultDialog(QDialog):
 
     @staticmethod
     def _selectable(text: str) -> QLabel:
+        """建立可以用滑鼠選取、複製文字的標籤（例如座標、顏色）。"""
         label = QLabel(text)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         return label
 
     def _images_dir(self) -> Path | None:
+        """截取的圖片要存到哪裡：腳本資料夾的 images\\。"""
         return self.script_folder / "images" if self.script_folder else None
 
     def _default_name(self) -> str:
@@ -868,9 +912,11 @@ class PickResultDialog(QDialog):
         return f"圖片{n}"
 
     def _image_name(self) -> str:
+        """使用者輸入的圖片名稱（只有截取圖片模式有）。"""
         return self.name_edit.text().strip() if self.result.mode == "region" else ""
 
     def _refresh_snippets(self) -> None:
+        """依目前的選擇（圖片名稱、要找的文字）重新產生程式碼清單，並盡量保留原本選取的那一項。"""
         row = max(0, self.snippet_list.currentRow())
         self.snippet_list.clear()
         name = self._image_name() or "圖片"
@@ -892,6 +938,7 @@ class PickResultDialog(QDialog):
         return bool(text) and hit is not None and text in hit[0]
 
     def _selected(self) -> Snippet | None:
+        """清單中目前選取的程式碼片段。"""
         item = self.snippet_list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
@@ -924,6 +971,7 @@ class PickResultDialog(QDialog):
         return True
 
     def _insert(self) -> None:
+        """「插入」：需要圖片的程式碼先把圖片存檔，再請主視窗插入編輯器並關閉對話框。"""
         snippet = self._selected()
         if snippet is None:
             return
@@ -933,6 +981,7 @@ class PickResultDialog(QDialog):
         self.accept()
 
     def _copy(self) -> None:
+        """「複製」：跟插入一樣先存圖片，再把程式碼放到剪貼簿（對話框不關）。"""
         snippet = self._selected()
         if snippet is None:
             return

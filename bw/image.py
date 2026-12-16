@@ -32,6 +32,12 @@ _template_cache: dict[str, tuple[float, np.ndarray]] = {}
 
 
 def _load_template(template: TemplateLike) -> np.ndarray:
+    """
+    取得樣板圖片：已經是陣列就直接用；是路徑就讀檔（有快取）。
+
+    相對路徑以腳本資料夾為準（見 screen.resolve_path）。檔案修改時間變了才重新讀取，
+    所以迴圈裡反覆找同一張圖不會一直讀硬碟，但改了圖片又能馬上生效。
+    """
     if isinstance(template, np.ndarray):
         return template
     p = resolve_path(template)
@@ -39,6 +45,7 @@ def _load_template(template: TemplateLike) -> np.ndarray:
     try:
         mtime = os.path.getmtime(key)
     except OSError:
+        # from None：不要附上 OSError 的原始錯誤，讓使用者只看到中文說明
         raise FileNotFoundError(f"找不到樣板圖片：{p}") from None
     cached = _template_cache.get(key)
     if cached and cached[0] == mtime:
@@ -58,8 +65,10 @@ def _haystack(region: RegionLike | None, source: np.ndarray | None) -> tuple[np.
     if source is not None:
         if r is None:
             return source, 0, 0
+        # numpy 切片是「先列（y）後行（x）」，切出來的只是原圖的一個檢視，不會複製資料
         return source[r.top:r.bottom, r.left:r.right], r.left, r.top
     if r is None:
+        # 沒指定範圍：整個虛擬桌面（所有螢幕合起來），左上角可能是負座標
         r = virtual_screen()
     return capture(r), r.left, r.top
 
@@ -70,6 +79,7 @@ _FLAT_STD = 1.0
 
 def _is_flat(needle: np.ndarray) -> bool:
     """樣板是不是整塊同一個顏色（或幾乎是）。"""
+    # 彩色圖是 (高, 寬, 3)，灰階圖是 (高, 寬)；攤平成「每列一個像素」再算每個色版的標準差
     channels = needle.shape[2] if needle.ndim == 3 else 1
     return float(needle.reshape(-1, channels).std(axis=0).max()) < _FLAT_STD
 
@@ -88,6 +98,7 @@ def _flat_similarity(haystack: np.ndarray, needle: np.ndarray) -> np.ndarray:
     hay = haystack.astype(np.float32)
     if hay.ndim == 2:
         hay = hay[:, :, None]
+    # 樣板的代表色：所有像素的平均（純色樣板本來就幾乎每個像素一樣）
     color = needle.reshape(-1, hay.shape[2]).astype(np.float32).mean(axis=0)
     # 每個像素與樣板顏色的平方差（各色版平均）
     squared = ((hay - color) ** 2).mean(axis=2)
@@ -114,6 +125,7 @@ def _match_all(
         return []  # 樣板比搜尋範圍還大，不可能找到
 
     if grayscale:
+        # 灰階只剩一個色版，比對量少了三分之二
         haystack = cv2.cvtColor(haystack, cv2.COLOR_BGR2GRAY)
         needle = cv2.cvtColor(needle, cv2.COLOR_BGR2GRAY)
 
@@ -126,6 +138,7 @@ def _match_all(
 
     found: list[tuple[int, int, float]] = []
     while len(found) < max_results:
+        # 取目前最相似的位置；(x, y) 是樣板「左上角」放在哪裡，回傳時換成中心點
         _, max_val, _, (x, y) = cv2.minMaxLoc(result)
         if max_val < confidence:
             break
@@ -194,6 +207,7 @@ def image_similarity(
     """
     needle = _load_template(template)
     hay, _, _ = _haystack(region, source)
+    # 門檻設 -1：一定會拿到最相似的那個位置，不管多不像
     found = _match_all(hay, needle, -1.0, grayscale, max_results=1)
     return found[0][2] if found else 0.0
 
@@ -249,6 +263,7 @@ def _color_mask(img: np.ndarray, color: ColorLike, tolerance: int) -> np.ndarray
     """回傳布林陣列：每個像素的 R、G、B 是否都和目標色相差 tolerance 以內。"""
     r, g, b = to_rgb(color)
     target = np.array([b, g, r], dtype=np.int16)  # 圖片是 BGR 順序
+    # 轉成 int16 再相減：uint8 相減會「繞回去」（例如 10 - 20 = 246），算不出正確的差
     diff = np.abs(img.astype(np.int16) - target)
     return np.all(diff <= tolerance, axis=2)
 
@@ -308,5 +323,6 @@ def color_match(
         px, py = x  # type: ignore[misc]
     else:
         px, py = x, y  # type: ignore[assignment]
+    # 只截 1×1 像素，比截整個螢幕快很多
     img = capture(Region(int(px), int(py), 1, 1))
     return bool(_color_mask(img, color, tolerance)[0, 0])

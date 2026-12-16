@@ -49,6 +49,7 @@ def test_highlighter_multiline_string_state(app):
 
 
 def test_highlighter_colors_bw_names(app):
+    """語法上色：bw 的指令、註解各有自己的顏色。"""
     from bwapp.gui.editor import CodeEditor
     from bwapp.gui.highlighter import FORMATS
 
@@ -62,6 +63,7 @@ def test_highlighter_colors_bw_names(app):
 
 
 def test_editor_auto_indent_and_tab(app):
+    """編輯器：冒號後換行自動縮排，Tab 插入 4 個空白。"""
     from bwapp.gui.editor import CodeEditor
 
     ed = CodeEditor()
@@ -76,6 +78,7 @@ def test_editor_auto_indent_and_tab(app):
 
 
 def test_editor_toggle_comment(app):
+    """切換註解：# 對齊在所有行共同的最小縮排位置，再按一次取消。"""
     from bwapp.gui.editor import CodeEditor
 
     ed = CodeEditor()
@@ -90,6 +93,7 @@ def test_editor_toggle_comment(app):
 
 
 def test_editor_insert_code_follows_indent(app):
+    """插入多行程式碼時，每一行都跟著目前的縮排。"""
     from bwapp.gui.editor import CodeEditor
 
     ed = CodeEditor()
@@ -138,6 +142,7 @@ def window(app, tmp_path):
 
 
 def test_window_loads_first_script(window):
+    """主視窗開啟時載入第一個腳本，執行按鈕可以按、停止按鈕不能按。"""
     assert window.script_list.count() == 2
     assert window.current.name == "a腳本"
     assert "hello from a" in window.editor.toPlainText()
@@ -151,6 +156,7 @@ def _type_code(window, code):
 
 
 def test_edit_and_save(window):
+    """修改後標題出現 *，存檔後內容寫入檔案、* 消失。"""
     _type_code(window, "from bw import *\nlog('changed')\n")
     assert window.windowTitle().startswith("a腳本 *")
     assert window.save_current()
@@ -159,6 +165,7 @@ def test_edit_and_save(window):
 
 
 def test_run_shows_logs_and_exec_line(window):
+    """執行腳本：日誌顯示輸出與結束訊息，開啟追蹤時收到執行到第幾行。"""
     lines_seen = []
     window.bridge.message.connect(lambda m: m.kind == "line" and lines_seen.append(m.data))
     window.act_trace.setChecked(True)
@@ -175,6 +182,7 @@ def test_run_shows_logs_and_exec_line(window):
 
 
 def test_error_marks_line(window):
+    """腳本出錯：日誌顯示錯誤，編輯器標示出錯的那一行。"""
     window.script_list.setCurrentRow(1)
     assert window.current.name == "b錯誤"
     window.run_script()
@@ -184,6 +192,7 @@ def test_error_marks_line(window):
 
 
 def test_stop_running_script(window):
+    """無限迴圈的腳本可以用 F10（toggle_run）停止。"""
     _type_code(window, "from bw import *\nwhile True:\n    sleep(0.1)\n")
     window.run_script()   # 執行前會自動存檔
     _wait_until(lambda: window.bridge.status == "running")
@@ -239,6 +248,7 @@ def test_build_snippets_point_and_region():
 
 
 def test_picker_start_and_cancel(app):
+    """抓取工具可以開始、取消，取消時發出 finished(None)。"""
     from bwapp.gui.picker import ScreenPicker
 
     results = []
@@ -270,6 +280,7 @@ class _FakeRecorder:
     """取代真的鍵盤滑鼠勾子，避免測試時錄到使用者的操作。"""
 
     def __init__(self, recording):
+        """假錄製器：stop() 時回傳事先準備好的 recording，不會真的裝鍵盤滑鼠勾子。"""
         self.recording = recording
         self.is_recording = False
         self.is_paused = False
@@ -288,6 +299,7 @@ class _FakeRecorder:
 
 
 def test_record_dialog_preview_follows_options(app):
+    """錄製結果對話框：預覽跟著選項更新，停止錄製的熱鍵不會出現在程式碼裡。"""
     from bwapp.gui.recorder_ui import RecordResultDialog
     from bwapp.recorder import CodegenOptions
 
@@ -307,6 +319,7 @@ def test_record_dialog_preview_follows_options(app):
 
 
 def test_recording_flow_inserts_into_script(window, monkeypatch):
+    """完整的錄製流程：開始、暫停、繼續、停止，再把結果插入目前的腳本。"""
     from bwapp.gui.recorder_ui import RecordResultDialog
 
     window.recorder = _FakeRecorder(_sample_recording())
@@ -327,6 +340,7 @@ def test_recording_flow_inserts_into_script(window, monkeypatch):
 
 
 def test_recording_saved_as_new_script(window, monkeypatch):
+    """錄製結果存成新腳本：第一次取消輸入名稱時對話框不關，第二次輸入後建立腳本。"""
     from PySide6.QtWidgets import QInputDialog
 
     from bwapp.gui.recorder_ui import RecordResultDialog
@@ -336,6 +350,7 @@ def test_recording_saved_as_new_script(window, monkeypatch):
     monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: next(answers)))
 
     def run_dialog(self):
+        """代替 dialog.exec()：先取消一次，再真的存成新腳本。"""
         self.new_button.click()                 # 取消輸入名稱：對話框不能關掉
         assert self.result() != self.DialogCode.Accepted
         self.new_button.click()
@@ -350,6 +365,7 @@ def test_recording_saved_as_new_script(window, monkeypatch):
 
 
 def test_cancel_recording_before_it_starts(window):
+    """在開始前的等待期間按停止：不會開始錄製，視窗與按鈕恢復原狀。"""
     window.recorder = _FakeRecorder(_sample_recording())
     window.start_recording()
     window.stop_recording()                     # 400 毫秒的等待期間就取消

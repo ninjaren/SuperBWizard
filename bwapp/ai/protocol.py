@@ -69,6 +69,11 @@ class McpServer:
 
     def __init__(self, backend: Backend, stdin: BinaryIO, stdout: BinaryIO, *, name: str, version: str,
                  title: str = ""):
+        """
+        backend：真正提供工具的物件；stdin／stdout：二進位串流；name／version／title：回報給客戶端的伺服器資訊。
+
+        工具最多同時跑 4 個（執行緒池），其他請求在主迴圈直接處理。
+        """
         self.backend = backend
         self._in = stdin
         self._out = stdout
@@ -110,6 +115,12 @@ class McpServer:
             self._pool.shutdown(wait=False, cancel_futures=True)
 
     def _handle_line(self, line: bytes) -> None:
+        """
+        處理收到的一行：解析 JSON、檢查格式，再分給「通知」或「請求」處理。
+
+        依 JSON-RPC 規定：有 method 沒有 id 是通知（不回覆），有 method 有 id 是請求（一定要回覆），
+        沒有 method 的是對方對我們請求的回覆。
+        """
         try:
             message = json.loads(line.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
@@ -135,6 +146,7 @@ class McpServer:
     # 通知（沒有 id，不用回覆）
     # -----------------------------------------------------------------------
     def _handle_notification(self, method: str, params: dict[str, Any]) -> None:
+        """處理通知：initialized 代表握手完成；cancelled 代表客戶端不要某個請求的結果了。"""
         if method == "notifications/initialized":
             self.initialized = True
         elif method == "notifications/cancelled":
@@ -153,6 +165,7 @@ class McpServer:
     # 請求
     # -----------------------------------------------------------------------
     def _handle_request(self, request_id: Any, method: str, params: dict[str, Any]) -> None:
+        """處理請求：tools/call 放到執行緒池（可能很久），其他方法很快，直接在主迴圈處理。"""
         if not isinstance(params, dict):
             self._send_error(request_id, INVALID_PARAMS, "params 要是物件")
             return
@@ -164,12 +177,14 @@ class McpServer:
 
     @staticmethod
     def _cancel_call(cancel, request_id: Any) -> None:
+        """請 Button Wizard 停止某次工具呼叫（例如正在執行的腳本）；失敗只寫到 stderr。"""
         try:
             cancel(_call_id(request_id))
         except Exception as e:  # noqa: BLE001 - 取消失敗只記下來，不影響其他請求
             print(f"[mcp] 取消請求 {request_id!r} 時發生錯誤：{e!r}", file=sys.stderr, flush=True)
 
     def _run_in_thread(self, request_id: Any, method: str, params: dict[str, Any]) -> None:
+        """執行一個請求並回覆；工具呼叫期間同時送進度通知，做完就停止。"""
         ticker = self._start_progress(params) if method == "tools/call" else None
         try:
             self._run_request(request_id, method, params)
@@ -189,6 +204,7 @@ class McpServer:
         done = threading.Event()
 
         def tick() -> None:
+            """每隔 PROGRESS_INTERVAL 秒送一次進度，直到 done 被設定（工具做完）。"""
             count = 0
             while not done.wait(PROGRESS_INTERVAL):
                 count += 1
@@ -200,6 +216,7 @@ class McpServer:
         return done
 
     def _run_request(self, request_id: Any, method: str, params: dict[str, Any]) -> None:
+        """呼叫 _dispatch 並把結果或錯誤包成 JSON-RPC 回覆；任何例外都會變成錯誤回覆，客戶端不會一直等。"""
         try:
             result = self._dispatch(method, params, request_id)
         except _RpcError as e:
@@ -213,6 +230,7 @@ class McpServer:
             self._finish(request_id, result=result)
 
     def _dispatch(self, method: str, params: dict[str, Any], request_id: Any = None) -> dict[str, Any]:
+        """依方法名稱分派。回傳 result 物件；錯誤用 _RpcError 丟出，由 _run_request 轉成錯誤回覆。"""
         if method == "initialize":
             return self._initialize(params)
         if method == "ping":
@@ -225,6 +243,7 @@ class McpServer:
             if not isinstance(name, str) or not isinstance(arguments, dict):
                 raise _RpcError(INVALID_PARAMS, "tools/call 需要 name（字串）與 arguments（物件）")
             if getattr(self.backend, "cancel", None) is not None:
+                # 後端支援取消時，多傳這次呼叫的編號，之後收到取消通知才知道要停哪一個
                 result = self.backend.call_tool(name, arguments, call_id=_call_id(request_id))
             else:
                 result = self.backend.call_tool(name, arguments)
@@ -244,6 +263,7 @@ class McpServer:
         raise _RpcError(METHOD_NOT_FOUND, f"不支援的方法：{method}")
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
+        """握手：決定協定版本、記下客戶端名稱（顯示在 Button Wizard 的狀態裡），回覆伺服器能力與使用說明。"""
         requested = params.get("protocolVersion")
         self.protocol_version = requested if requested in SUPPORTED_VERSIONS else LATEST_VERSION
         client = params.get("clientInfo") or {}
@@ -263,10 +283,12 @@ class McpServer:
     # 舊版協定：拿掉舊版沒有的欄位（多數客戶端會忽略不認識的欄位，但嚴格的實作可能會拒絕）
     # -----------------------------------------------------------------------
     def _is_before(self, version: str) -> bool:
+        """這次連線的協定版本是不是比 version 舊。"""
         current = self.protocol_version or LATEST_VERSION
         return SUPPORTED_VERSIONS.index(current) < SUPPORTED_VERSIONS.index(version)
 
     def _downgrade_tool(self, tool: dict[str, Any]) -> dict[str, Any]:
+        """依協定版本拿掉工具描述中舊版沒有的欄位；複製一份再改，不動到原本的資料。"""
         tool = dict(tool)
         if self._is_before("2025-06-18"):
             tool.pop("title", None)              # 工具的 title 與 outputSchema 是 2025-06-18 加的
@@ -276,6 +298,7 @@ class McpServer:
         return tool
 
     def _downgrade_result(self, result: dict[str, Any]) -> dict[str, Any]:
+        """依協定版本拿掉工具結果中舊版沒有的 structuredContent。"""
         if self._is_before("2025-06-18") and "structuredContent" in result:
             result = {k: v for k, v in result.items() if k != "structuredContent"}
         return result
@@ -290,6 +313,7 @@ class McpServer:
 
     def _finish(self, request_id: Any, result: dict[str, Any] | None = None,
                 error: tuple[int, str, Any] | None = None) -> None:
+        """送出請求的回覆（結果或錯誤）；客戶端已經取消的請求不回覆。"""
         with self._cancel_lock:
             if request_id in self._cancelled:
                 self._cancelled.discard(request_id)
@@ -300,12 +324,14 @@ class McpServer:
             self._send({"jsonrpc": "2.0", "id": request_id, "result": result})
 
     def _send_error(self, request_id: Any, code: int, message: str, data: Any = None) -> None:
+        """送出 JSON-RPC 錯誤回覆；data 是額外的機器可讀資訊（可省略）。"""
         error: dict[str, Any] = {"code": code, "message": message}
         if data is not None:
             error["data"] = data
         self._send({"jsonrpc": "2.0", "id": request_id, "error": error})
 
     def _send(self, message: dict[str, Any]) -> None:
+        """把訊息寫到 stdout。已經關閉時只略過通知；請求的回覆還是要盡量送出。"""
         # 一則訊息一行：json.dumps 不會輸出換行字元（字串裡的換行會變成 \n 兩個字元）
         data = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
         with self._write_lock:
@@ -319,6 +345,7 @@ class McpServer:
 
 
 class _RpcError(Exception):
+    """要回給客戶端的 JSON-RPC 錯誤：code 是規格定義的錯誤代碼，message 是說明。"""
     def __init__(self, code: int, message: str, data: Any = None):
         super().__init__(message)
         self.code, self.message, self.data = code, message, data

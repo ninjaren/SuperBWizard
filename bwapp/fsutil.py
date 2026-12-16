@@ -31,6 +31,7 @@ def validate_name(name: str) -> str | None:
 
 
 class _SHFILEOPSTRUCTW(ctypes.Structure):
+    """SHFileOperationW 的參數結構：說明要做什麼操作（刪除）、對哪些檔案、要不要顯示對話框。"""
     # 32 位元 Windows 的這個結構是 1 byte 對齊（shellapi.h 的 pshpack1），64 位元則是預設對齊
     _pack_ = 1 if ctypes.sizeof(ctypes.c_void_p) == 4 else 8
     _fields_ = [

@@ -26,6 +26,7 @@ _TYPE_PARAMS = tuple(getattr(ast, n) for n in ("TypeVar", "ParamSpec", "TypeVarT
 
 @dataclass
 class Problem:
+    """檢查出的一個問題：在第幾行第幾欄、說明文字、嚴重程度。"""
     line: int
     column: int
     message: str
@@ -52,6 +53,7 @@ def check_source(source: str, folder: Path | None = None, filename: str = "main.
 
 
 def _result(problems: list[Problem]) -> dict:
+    """把問題依位置排序，包成回傳給 AI 的格式；只要有一個 error 就算沒通過。"""
     problems.sort(key=lambda p: (p.line, p.column))
     return {
         "ok": not any(p.severity == "error" for p in problems),
@@ -95,15 +97,23 @@ def _defined_names(tree: ast.AST) -> set[str]:
 
 
 def _star_imports(tree: ast.AST) -> list[str]:
+    """列出所有 from X import * 的模組名稱（相對匯入 from . import * 是空字串）。"""
     return [node.module or "" for node in ast.walk(tree)
             if isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names)]
 
 
 def _check_names(tree: ast.AST) -> list[Problem]:
+    """
+    找出「用到了但沒有定義」的名稱，例如拼錯的 clik，並猜測正確的寫法。
+
+    只有 from bw import * 這種「知道帶進哪些名稱」的萬用匯入可以檢查；
+    有其他萬用匯入時無從判斷，乾脆不檢查，免得誤報。
+    """
     stars = _star_imports(tree)
     has_bw = "bw" in stars
     if any(module != "bw" for module in stars):
         return []     # 還有其他 from X import *，不知道它帶進了哪些名稱，不檢查
+    # 所有「可以直接用」的名稱：檔案裡定義的、Python 內建的（print、len…）、模組本身的（__file__…）
     known = _defined_names(tree) | set(dir(builtins)) | _MODULE_NAMES
     if has_bw:
         known |= BW_NAMES
@@ -142,6 +152,7 @@ def suggest_name(name: str, candidates: set[str]) -> str | None:
     lowered = name.lower()
     best: tuple[int, float, str] | None = None
     for candidate in candidates:
+        # 長度差太多，編輯距離一定超過上限，不用算
         if abs(len(candidate) - len(name)) > limit:
             continue
         distance = _edit_distance(lowered, candidate.lower(), limit)
@@ -193,11 +204,13 @@ def _local_module(folder: Path | None, name: str) -> bool:
 
 
 def _check_imports(tree: ast.AST, folder: Path | None) -> list[Problem]:
+    """找出 import 不到的模組：不是內建模組、不在腳本資料夾或 libs\\ 裡、目前的環境也找不到。"""
     problems = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules = [(alias.name.split(".")[0], node) for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            # level == 0 才是絕對匯入；from . import x 這種相對匯入不檢查
             modules = [(node.module.split(".")[0], node)]
         else:
             continue
@@ -205,6 +218,7 @@ def _check_imports(tree: ast.AST, folder: Path | None) -> list[Problem]:
             if name in sys.builtin_module_names or _local_module(folder, name):
                 continue
             try:
+                # find_spec 只查找、不真的匯入，不會執行模組裡的程式
                 found = importlib.util.find_spec(name) is not None
             except (ImportError, ValueError):
                 found = False

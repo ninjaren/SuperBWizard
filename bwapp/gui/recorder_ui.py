@@ -66,6 +66,10 @@ class RecordingIndicator(QWidget):
     """錄製中提示。每 0.25 秒更新一次時間與事件數量。"""
 
     def __init__(self, recorder: InputRecorder, stop_key: str, pause_key: str, hotkeys_active: bool):
+        """
+        recorder：正在錄製的錄製器（讀取經過時間與暫停狀態）；stop_key／pause_key：顯示在提示上的熱鍵；
+        hotkeys_active：全域熱鍵能不能用（不能用時提示改成回到主視窗按按鈕）。
+        """
         super().__init__(None)
         self.recorder = recorder
         # 無邊框、永遠在最上層、不出現在工作列、不搶焦點、滑鼠可以穿透
@@ -91,6 +95,7 @@ class RecordingIndicator(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        """更新提示文字：錄製中／已暫停、經過時間、怎麼停止，並調整大小與位置。"""
         seconds = int(self.recorder.elapsed)
         clock = f"{seconds // 60:02d}:{seconds % 60:02d}"
         if self.recorder.is_paused:
@@ -123,6 +128,7 @@ class ClickTextTask(QObject):
     finished = Signal(object)
 
     def __init__(self, parent: QObject | None = None):
+        """建立辨識工作；呼叫 start() 才開始。"""
         super().__init__(parent)
         self._cancelled = False
 
@@ -133,6 +139,7 @@ class ClickTextTask(QObject):
             return 0
 
         def run() -> None:
+            """背景執行緒：逐一辨識每個點擊位置附近的文字，回報進度，完成後發出 finished。"""
             try:
                 result = find_click_texts(recording.snapshots, keys,
                                           progress=lambda done, total: self._emit(self.progress, done, total),
@@ -145,10 +152,12 @@ class ClickTextTask(QObject):
         return len(keys)
 
     def cancel(self) -> None:
+        """要求停止（處理完目前這一張就結束）。"""
         self._cancelled = True
 
     @staticmethod
     def _emit(signal, *args) -> None:
+        """從背景執行緒發出訊號；接收的對話框已經刪除時忽略。"""
         try:
             signal.emit(*args)
         except RuntimeError:
@@ -238,6 +247,7 @@ class RecordResultDialog(QDialog):
         self.moves_box.toggled.connect(self._refresh)
         self.text_box.toggled.connect(self._refresh)
         self.click_text_box.toggled.connect(self._refresh)
+        # 對話框關閉時，背景還沒辨識完的工作就不用做了
         self.finished.connect(lambda _result: self._click_task.cancel())
 
         # 背景辨識點擊位置的文字
@@ -255,9 +265,11 @@ class RecordResultDialog(QDialog):
         self._refresh()
 
     def _on_click_progress(self, done: int, total: int) -> None:
+        """更新辨識進度的文字。"""
         self.click_text_status.setText(f"正在辨識點擊位置的文字… {done}／{total}（完成前產生的程式碼都使用座標）")
 
     def _on_click_texts(self, found: dict) -> None:
+        """辨識完成：記下每個點擊上的文字，重新產生程式碼（點在文字上的改用 click_text）。"""
         self.recording.click_texts = found
         self.click_text_done = True
         total = len([k for k in click_keys(self.recording) if k in self.recording.snapshots])
@@ -269,6 +281,7 @@ class RecordResultDialog(QDialog):
         self._refresh()
 
     def options(self) -> CodegenOptions:
+        """目前選擇的產生程式碼選項。"""
         return CodegenOptions(
             delay_mode=self.delay_combo.currentData(),
             record_moves=self.moves_box.isChecked(),
@@ -278,12 +291,15 @@ class RecordResultDialog(QDialog):
         )
 
     def snippet_code(self) -> str:
+        """插入到現有腳本用的程式碼（不含 from bw import * 等開頭）。"""
         return generate_script(self.recording, self.options(), standalone=False)
 
     def script_code(self) -> str:
+        """存成新腳本用的完整程式碼（含開頭的說明與 import）。"""
         return generate_script(self.recording, self.options(), standalone=True)
 
     def _refresh(self) -> None:
+        """選項改變時重新產生程式碼並更新預覽與摘要（共幾個動作）。"""
         body = generate_body(self.recording, self.options())
         self.summary.setText(
             f"錄製長度 {self.recording.duration:.1f} 秒，整理成 <b>{count_actions(body)}</b> 個動作。"
@@ -292,9 +308,11 @@ class RecordResultDialog(QDialog):
         self.preview.setPlainText(self.snippet_code())
 
     def _insert(self) -> None:
+        """插入到目前腳本；成功才關閉對話框（失敗時錄製結果還在）。"""
         if self._insert_callback is not None and self._insert_callback(self.snippet_code()):
             self.accept()
 
     def _new_script(self) -> None:
+        """存成新腳本；使用者取消輸入名稱時對話框不關閉。"""
         if self._new_script_callback(self.script_code()):
             self.accept()

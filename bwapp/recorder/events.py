@@ -16,6 +16,7 @@ from typing import Any
 
 @dataclass(frozen=True, slots=True)
 class KeyEvent:
+    """鍵盤按下或放開一個鍵。"""
     t: float
     vk: int            # 虛擬鍵碼。左右分開的修飾鍵會是 0xA0~0xA5（LShift、RCtrl…）
     down: bool         # True = 按下（按住不放時會重複收到按下），False = 放開
@@ -26,6 +27,7 @@ class KeyEvent:
 
 @dataclass(frozen=True, slots=True)
 class MouseButtonEvent:
+    """滑鼠按鍵按下或放開，以及當時的位置。"""
     t: float
     button: str        # "left"、"right"、"middle"、"x1"、"x2"
     down: bool
@@ -35,6 +37,7 @@ class MouseButtonEvent:
 
 @dataclass(frozen=True, slots=True)
 class MouseMoveEvent:
+    """滑鼠移動到 (x, y)（錄製器會抽樣，不是每一個移動都記）。"""
     t: float
     x: int
     y: int
@@ -42,6 +45,7 @@ class MouseMoveEvent:
 
 @dataclass(frozen=True, slots=True)
 class WheelEvent:
+    """滾輪轉動（horizontal = True 是左右捲動），以及當時的位置。"""
     t: float
     delta: int         # 正數 = 往上（或往右），120 = 一格
     horizontal: bool

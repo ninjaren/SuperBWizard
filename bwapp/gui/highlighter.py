@@ -17,6 +17,7 @@ import bw
 
 
 def _fmt(color: str, bold: bool = False, italic: bool = False) -> QTextCharFormat:
+    """建立一種文字格式：顏色、粗體、斜體。"""
     fmt = QTextCharFormat()
     fmt.setForeground(QColor(color))
     if bold:
@@ -64,18 +65,27 @@ _DELIMS = {_STATE_SINGLE_TRIPLE: "'''", _STATE_DOUBLE_TRIPLE: '"""'}
 
 
 class PythonHighlighter(QSyntaxHighlighter):
+    """
+    Qt 的語法上色器：Qt 每次需要重畫某一行時呼叫 highlightBlock，一行一行上色。
+
+    跨行的三引號字串用「區塊狀態」記下：這一行結束時還在字串裡，下一行就從字串狀態開始。
+    """
     def __init__(self, document: QTextDocument):
+        """document：要上色的文件（編輯器的內容）。"""
         super().__init__(document)
 
     def highlightBlock(self, text: str) -> None:  # noqa: N802 - Qt 規定的方法名稱
+        """替一行文字上色：依序找出註解、字串、數字、裝飾器、名稱，各自套用顏色。"""
         # Qt 的位置是以 UTF-16 為單位，Python 字串是以字元為單位。
         # 這一行有超過 U+FFFF 的字元（例如表情符號）時需要換算，否則顏色會錯位。
         has_astral = any(ord(c) > 0xFFFF for c in text)
 
         def pos(i: int) -> int:
+            """把 Python 字串的位置換成 Qt 的位置（UTF-16 單位）。"""
             return len(text[:i].encode("utf-16-le")) // 2 if has_astral else i
 
         def paint(start: int, end: int, kind: str) -> None:
+            """把 [start, end) 這段文字設成某一種顏色。"""
             self.setFormat(pos(start), pos(end) - pos(start), FORMATS[kind])
 
         self.setCurrentBlockState(_STATE_NONE)
@@ -93,6 +103,7 @@ class PythonHighlighter(QSyntaxHighlighter):
             paint(0, i, "string")
 
         expect_def_name = False
+        # expect_def_name：剛看到 def／class 時是 True，下一個名稱是函式或類別的名稱，用另一種顏色
         while i < len(text):
             m = _TOKEN.search(text, i)
             if not m:
@@ -128,4 +139,5 @@ class PythonHighlighter(QSyntaxHighlighter):
                     paint(start, end, "builtin")
             elif kind is not None:
                 paint(start, end, kind)
+            # 至少前進一個字，避免空的比對結果造成無窮迴圈
             i = max(end, i + 1)

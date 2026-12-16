@@ -51,6 +51,7 @@ MODE_TEXT = {"app": "Button Wizard 開著時", "windows": "Windows 工作排程�
 
 
 def _now() -> dt.datetime:
+    """現在時間（去掉秒）：排程只精確到分鐘，顯示的「下一次執行」才不會每秒跳動。"""
     return dt.datetime.now().replace(second=0, microsecond=0)
 
 
@@ -80,6 +81,12 @@ class ScheduleDialog(QDialog):
     """編輯一個腳本的排程。按「確定」後用 schedules() 取得結果，由呼叫端存檔。"""
 
     def __init__(self, info: ScriptInfo, parent: QWidget | None = None):
+        """
+        info：要編輯排程的腳本。對話框編輯的是排程的複本，按「確定」前不會影響原本的設定。
+
+        版面：左邊是排程清單（勾選 = 啟用），右邊是選取的那個排程的表單；
+        表單只顯示和排程種類有關的欄位（見 _update_visible_rows）。
+        """
         super().__init__(parent)
         self.setWindowTitle(f"排程：{info.name}")
         self.resize(820, 520)
@@ -229,9 +236,11 @@ class ScheduleDialog(QDialog):
     # 清單
     # -----------------------------------------------------------------------
     def schedules(self) -> list[Schedule]:
+        """編輯後的排程（複本），由呼叫端存檔並同步工作排程器。"""
         return list(self._schedules)
 
     def _add_item(self, schedule: Schedule) -> None:
+        """在清單加入一個排程項目（加入時暫停訊號，避免觸發「勾選改變」）。"""
         item = QListWidgetItem(item_text(schedule))
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked if schedule.enabled else Qt.CheckState.Unchecked)
@@ -240,6 +249,7 @@ class ScheduleDialog(QDialog):
         self.list.blockSignals(False)
 
     def add_schedule(self) -> None:
+        """「新增排程」：加入一個預設的排程（每天、下一個整點）並選取它。"""
         schedule = default_schedule()
         self._schedules.append(schedule)
         self._add_item(schedule)
@@ -247,6 +257,7 @@ class ScheduleDialog(QDialog):
         self._update_editor_state()
 
     def remove_schedule(self) -> None:
+        """「刪除」：刪除選取的排程。"""
         row = self.list.currentRow()
         if row < 0:
             return
@@ -255,6 +266,7 @@ class ScheduleDialog(QDialog):
         self._update_editor_state()
 
     def _on_item_checked(self, item: QListWidgetItem) -> None:
+        """清單項目的勾選改變：啟用／停用這個排程。"""
         row = self.list.row(item)
         if 0 <= row < len(self._schedules):
             self._schedules[row].enabled = item.checkState() == Qt.CheckState.Checked
@@ -262,11 +274,13 @@ class ScheduleDialog(QDialog):
                 self._refresh_status()
 
     def _on_row_changed(self, row: int) -> None:
+        """選了另一個排程：把它的內容放進表單。"""
         if 0 <= row < len(self._schedules):
             self._load_form(self._schedules[row])
         self._update_editor_state()
 
     def _update_editor_state(self) -> None:
+        """沒有選取排程時停用表單與「刪除」，並顯示提示。"""
         has = self.list.currentRow() >= 0
         self.editor.setEnabled(has)
         self.remove_button.setEnabled(has)
@@ -279,6 +293,11 @@ class ScheduleDialog(QDialog):
     # 表單 ↔ 排程
     # -----------------------------------------------------------------------
     def _load_form(self, schedule: Schedule) -> None:
+        """
+        把排程的內容放進表單。放的期間設 _loading，表單的變化就不會被當成使用者修改。
+
+        用不到的欄位也填上合理的預設值，使用者切換排程種類時才不會看到奇怪的值。
+        """
         self._loading = True
         try:
             self.kind_box.setCurrentIndex(self.kind_box.findData(schedule.kind))
@@ -324,12 +343,14 @@ class ScheduleDialog(QDialog):
             schedule.date = dt.date(qdate.year(), qdate.month(), qdate.day()).isoformat()
         if kind in ("daily", "interval"):
             days = tuple(i for i, box in enumerate(self.day_boxes) if box.isChecked())
+            # 七天都勾等於「每天」，存成空的，meta.json 比較簡潔
             schedule.weekdays = () if len(days) == 7 else days
         if kind == "interval":
             schedule.every = self.every_box.value()
             if self.window_box.isChecked():
                 start, end = self.start_edit.time(), self.end_edit.time()
                 schedule.time = f"{start.hour():02d}:{start.minute():02d}"
+                # 結束時間 00:00 代表到當天結束，存成空字串
                 schedule.until = "" if (end.hour(), end.minute()) == (0, 0) else f"{end.hour():02d}:{end.minute():02d}"
             else:
                 schedule.time, schedule.until = "00:00", ""
@@ -338,6 +359,7 @@ class ScheduleDialog(QDialog):
         return schedule
 
     def _on_form_changed(self) -> None:
+        """使用者改了表單：用表單內容重建選取的排程（保留啟用狀態與不認識的額外欄位），再更新顯示。"""
         if self._loading:
             return
         row = self.list.currentRow()
@@ -351,6 +373,7 @@ class ScheduleDialog(QDialog):
         self._refresh_status()
 
     def _update_visible_rows(self) -> None:
+        """依排程種類只顯示需要的欄位，並更新「執行方式」選項的文字與下方的說明。"""
         kind = self.kind_box.currentData()
         rows = {
             self.date_edit: kind == "once",
@@ -381,6 +404,7 @@ class ScheduleDialog(QDialog):
         self.mode_hint.setText(hint)
 
     def _refresh_status(self) -> None:
+        """檢查選取的排程：有錯就顯示錯誤，沒錯就顯示下一次執行的時間，並更新清單上的文字。"""
         row = self.list.currentRow()
         if row < 0:
             return
@@ -401,6 +425,7 @@ class ScheduleDialog(QDialog):
         self._update_ok()
 
     def _first_error(self) -> str | None:
+        """所有排程中第一個錯誤的說明；都沒問題時回傳 None。"""
         for number, schedule in enumerate(self._schedules, start=1):
             try:
                 schedule.validate()
@@ -409,6 +434,7 @@ class ScheduleDialog(QDialog):
         return None
 
     def _update_ok(self) -> None:
+        """有任何排程有錯時不能按「確定」。"""
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(self._first_error() is None)
 
 
@@ -420,6 +446,7 @@ class ScheduleOverviewDialog(QDialog):
     COLUMNS = ("腳本", "排程", "執行方式", "下一次執行", "狀態")
 
     def __init__(self, library: ScriptLibrary, paused: bool, parent: QWidget | None = None):
+        """library：腳本庫；paused：排程是不是暫停中（狀態欄會顯示「排程已暫停」）。"""
         super().__init__(parent)
         self.setWindowTitle("排程總覽")
         self.resize(900, 420)
@@ -458,9 +485,11 @@ class ScheduleOverviewDialog(QDialog):
         self.refresh()
 
     def _logs_folder(self):
+        """工作排程器執行腳本時的紀錄資料夾（用一個假的腳本名稱取得 logs 資料夾的位置）。"""
         return windows_tasks.log_path(self.library.root, "x").parent
 
     def _open_logs(self) -> None:
+        """用檔案總管開啟執行紀錄資料夾（還沒有時先建立）。"""
         folder = self._logs_folder()
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)
@@ -501,6 +530,7 @@ class ScheduleOverviewDialog(QDialog):
         self.edit_button.setEnabled(count > 0)
 
     def _edit_row(self, row: int) -> None:
+        """編輯某一列那個腳本的排程（由主視窗開啟排程對話框），改完後重新整理總覽。"""
         if row < 0 or self.table.item(row, 0) is None:
             return
         self.edit_requested.emit(self.table.item(row, 0).text())

@@ -21,6 +21,7 @@ def scene():
 
 
 def test_find_image_returns_center(scene):
+    """find_image 回傳找到的位置的中心點。"""
     hay, template = scene
     pos = find_image(template, source=hay)
     # 回傳的是中心點：左上角 + 樣板寬高的一半
@@ -28,6 +29,7 @@ def test_find_image_returns_center(scene):
 
 
 def test_find_image_with_region_offsets_coordinates(scene):
+    """指定範圍找圖時，回傳的座標仍然相對於整張圖。"""
     hay, template = scene
     # 只在右下半部找，座標仍然是相對於整張圖
     pos = find_image(template, region=(200, 150, 200, 150), source=hay)
@@ -35,12 +37,14 @@ def test_find_image_with_region_offsets_coordinates(scene):
 
 
 def test_find_all_images(scene):
+    """find_all_images 找出所有出現的位置。"""
     hay, template = scene
     found = find_all_images(template, source=hay)
     assert sorted(found) == [Point(115, 60), Point(315, 210)]
 
 
 def test_find_image_not_found():
+    """找不到時回傳 None，相似度也很低。"""
     rng = np.random.default_rng(1)
     hay = rng.integers(0, 256, size=(100, 100, 3), dtype=np.uint8)
     other = rng.integers(0, 256, size=(10, 10, 3), dtype=np.uint8)
@@ -49,12 +53,14 @@ def test_find_image_not_found():
 
 
 def test_template_larger_than_source():
+    """樣板比來源圖還大：回傳 None，不會出錯。"""
     hay = np.zeros((10, 10, 3), dtype=np.uint8)
     big = np.zeros((20, 20, 3), dtype=np.uint8)
     assert find_image(big, source=hay) is None
 
 
 def test_find_color_with_tolerance():
+    """找顏色：完全相同才找得到，加上容許誤差後接近的顏色也算；find_all_colors 依序列出。"""
     img = np.zeros((50, 50, 3), dtype=np.uint8)
     img[10, 20] = (5, 0, 250)   # BGR：接近紅色
     assert find_color("#FF0000", source=img) is None
@@ -63,6 +69,7 @@ def test_find_color_with_tolerance():
 
 
 def test_to_rgb():
+    """顏色寫法轉換：#RRGGBB、tuple；格式錯誤丟出 ValueError。"""
     assert to_rgb("#0A0B0C") == (10, 11, 12)
     assert to_rgb((1, 2, 3)) == (1, 2, 3)
     with pytest.raises(ValueError):
@@ -70,6 +77,7 @@ def test_to_rgb():
 
 
 def test_save_and_load_unicode_path(tmp_path, scene):
+    """中文路徑的圖片可以存檔、讀取，也能直接用路徑找圖。"""
     # OpenCV 原生的 imread/imwrite 不支援中文路徑，bw 的版本必須可以
     _, template = scene
     path = tmp_path / "中文資料夾" / "樣板.png"

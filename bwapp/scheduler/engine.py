@@ -41,13 +41,16 @@ class Due:
 
 
 class ScheduleEngine:
+    """排程引擎（做法見模組說明）。先 set_entries() 給排程清單，再定期呼叫 poll()。"""
     def __init__(self, grace: dt.timedelta = dt.timedelta(minutes=2)):
+        """grace：時間點過了多久以內還算「準時」，超過就當成錯過、不補執行。"""
         self.grace = grace
         self._entries: list[Entry] = []
         self._last: dt.datetime | None = None
 
     @property
     def entries(self) -> list[Entry]:
+        """目前負責的排程（複本）：只有啟用中、mode="app" 的。"""
         return list(self._entries)
 
     def set_entries(self, entries: list[Entry]) -> None:

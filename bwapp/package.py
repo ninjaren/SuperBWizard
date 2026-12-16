@@ -159,16 +159,19 @@ class PackageScript:
 
 @dataclass
 class Package:
+    """讀取好的腳本包：檔案位置、裡面的腳本，以及 bwpack.json 的內容（建立的版本與時間）。"""
     path: Path
     scripts: list[PackageScript]
     manifest: dict[str, Any] | None        # 沒有 bwpack.json（一般的 zip）時是 None
 
     @property
     def app_version(self) -> str | None:
+        """建立這個腳本包的 Button Wizard 版本（不知道時為 None）。"""
         return str(self.manifest.get("app_version")) if self.manifest and self.manifest.get("app_version") else None
 
     @property
     def created(self) -> str | None:
+        """腳本包建立的時間（ISO 格式；不知道時為 None）。"""
         return str(self.manifest.get("created")) if self.manifest and self.manifest.get("created") else None
 
 
@@ -234,6 +237,10 @@ def _check_entries(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, tuple[str
 
 
 def _read_text(zf: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> str:
+    """
+    讀取壓縮檔裡的文字檔（最多 limit 位元組，避免超大檔案吃光記憶體）。
+    先當 UTF-8（可以有 BOM）解碼，不行就用 Windows 的系統編碼（舊的 Big5 檔案）。
+    """
     with zf.open(info) as f:
         data = f.read(limit)
     try:
@@ -310,6 +317,7 @@ class ImportItem:
 
 @dataclass
 class ImportResult:
+    """匯入的結果，給介面顯示摘要。"""
     imported: list[str] = field(default_factory=list)     # 匯入後的名稱
     replaced: list[str] = field(default_factory=list)     # 取代掉的（舊的移到資源回收筒）
     disabled_schedules: int = 0                           # 停用了幾個排程

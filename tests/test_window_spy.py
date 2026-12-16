@@ -20,6 +20,7 @@ def _window(title="記帳 - 小幫手", class_name="ThunderRT6FormDC", process="
 
 
 def _info(control=None, point=None):
+    """一筆測試用的偵測結果：游標在假視窗裡，可以指定控制項與游標位置。"""
     info = ws.SpyInfo(point or Point(128, 171), "#FFFFFF", _window(), pid=42)
     if control is not None:
         info.control = control
@@ -28,6 +29,7 @@ def _info(control=None, point=None):
 
 
 def test_find_control_code_variants():
+    """找控制項的程式碼：依類別、依文字、同類別有好幾個時用索引，文字裡的引號要跳脫。"""
     edit = ws.ControlInfo(1, "Edit", "目前內容", Region(0, 0, 10, 10))
     assert ws.find_control_code(edit) == 'c = w.find_child(class_name="Edit")'
     edit.index = 2
@@ -41,6 +43,7 @@ def test_find_control_code_variants():
 
 
 def test_snippets_for_window_and_control():
+    """游標在視窗內容區時的程式碼：找視窗的幾種寫法、背景點擊，而且都能編譯。"""
     labels = [s.label for s in ws.spy_snippets(_info())]
     assert labels[0].startswith("找到這個視窗")
     assert "背景點擊游標位置（視窗內座標）" in labels
@@ -64,6 +67,7 @@ def test_snippets_for_window_and_control():
 
 
 def test_snippets_outside_client_and_desktop():
+    """游標在標題列上時沒有背景點擊；在桌面上時只有座標。"""
     info = _info(point=Point(120, 110))          # 標題列上
     assert info.client_point is None
     labels = [s.label for s in ws.spy_snippets(info)]
@@ -73,6 +77,7 @@ def test_snippets_outside_client_and_desktop():
 
 
 def test_describe_text():
+    """資訊文字：標題、程式、座標，自己畫介面的程式有提示；太長的文字會截斷。"""
     text = ws.describe_text(_info())
     assert "標題：記帳 - 小幫手" in text and "程式：acct.exe　PID：42" in text
     assert "游標的視窗內座標：(20, 20)" in text
@@ -94,6 +99,7 @@ def test_is_edit_class():
 
 
 def test_dialog_shows_info(ai_app, monkeypatch):
+    """偵測工具視窗顯示資訊、程式碼與控制項樹狀圖，並選取目前的控制項。"""
     dialog = ws.WindowSpyDialog()
     monkeypatch.setattr(ws, "control_tree", lambda root, limit=ws.MAX_TREE_NODES: (
         [ws.TreeNode(5, "Edit", "", True, [ws.TreeNode(7, "Button", "確定", False)])], 2))
@@ -133,6 +139,7 @@ def test_dialog_shows_info(ai_app, monkeypatch):
 
 
 def test_main_window_opens_spy(gui, monkeypatch):
+    """從主視窗開啟偵測工具（重複開啟時用同一個），插入的程式碼進到編輯器。"""
     monkeypatch.setattr(ws.WindowSpyDialog, "_start_hotkey", lambda self: None)
     monkeypatch.setattr(ws, "inspect_point", lambda p, pid: None)
     gui.act_spy.trigger()

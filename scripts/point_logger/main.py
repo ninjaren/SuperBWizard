@@ -32,6 +32,7 @@ class KeyToggle:
         self.was_down = is_pressed(key)
 
     def pressed(self):
+        """這個鍵是不是「剛剛才按下」（上次檢查時沒按、這次按著）。"""
         down = is_pressed(self.key)
         just_pressed = down and not self.was_down
         self.was_down = down

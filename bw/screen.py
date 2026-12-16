@@ -23,6 +23,7 @@ _local = threading.local()
 
 
 def _grabber() -> mss.base.MSSBase:
+    """取得「這個執行緒專用」的 mss 截圖物件；第一次呼叫時建立，之後重複使用（建立一次約需幾毫秒）。"""
     sct = getattr(_local, "sct", None)
     if sct is None:
         # 新版 mss 改名為 MSS，舊版只有 mss()
@@ -80,8 +81,10 @@ def capture(region: RegionLike | None = None) -> np.ndarray:
 def pixel(x: int | Point, y: int | None = None) -> tuple[int, int, int]:
     """取得螢幕座標 (x, y) 的顏色，回傳 (r, g, b)。"""
     if y is None:
+        # pixel(pos) 的寫法：第一個參數是 (x, y)
         x, y = x  # type: ignore[misc]
     img = capture((int(x), int(y), 1, 1))  # type: ignore[arg-type]
+    # 截圖是 BGR 順序，回傳時換成一般習慣的 RGB
     b, g, r = (int(v) for v in img[0, 0])
     return r, g, b
 
@@ -117,6 +120,7 @@ def save_image(img: np.ndarray, path: str | Path) -> Path:
     p = resolve_path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     ext = p.suffix or ".png"
+    # 跟 load_image 一樣避開 cv2.imwrite 的中文路徑問題：先編碼成位元組，再用 numpy 寫檔
     ok, buf = cv2.imencode(ext, img)
     if not ok:
         raise ValueError(f"無法以 {ext} 格式編碼圖片")

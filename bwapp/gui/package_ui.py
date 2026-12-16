@@ -43,6 +43,7 @@ class ExportDialog(QDialog):
     """選擇要匯出的腳本。按「匯出…」後由呼叫的人問存檔位置（selected、include_schedules）。"""
 
     def __init__(self, library: ScriptLibrary, current: str | None, parent: QWidget | None = None):
+        """library：腳本庫；current：目前開著的腳本（預設勾選它）。"""
         super().__init__(parent)
         self.setWindowTitle("匯出腳本包")
         self.resize(460, 480)
@@ -79,23 +80,28 @@ class ExportDialog(QDialog):
 
     @property
     def selected(self) -> list[str]:
+        """勾選的腳本名稱（依清單順序）。"""
         return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())
                 if self.list.item(i).checkState() == Qt.CheckState.Checked]
 
     @property
     def include_schedules(self) -> bool:
+        """要不要把排程設定一起打包。"""
         return self.schedules_box.isChecked()
 
     def default_file_name(self) -> str:
+        """存檔對話框預設的檔名：只選一個腳本就用它的名稱，多個就叫「腳本包」。"""
         names = self.selected
         return (names[0] if len(names) == 1 else "腳本包") + package.PACKAGE_SUFFIX
 
     def _toggle_all(self, checked: bool) -> None:
+        """「全選」勾選框：全部勾選或全部取消。"""
         state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         for i in range(self.list.count()):
             self.list.item(i).setCheckState(state)
 
     def _update(self, *_args) -> None:
+        """勾選改變時：沒有勾選任何腳本就不能按匯出，按鈕上顯示要匯出幾個。"""
         count = len(self.selected)
         self.export_button.setEnabled(count > 0)
         self.export_button.setText(f"匯出 {count} 個腳本…" if count else "匯出…")
@@ -154,6 +160,7 @@ class ImportDialog(QDialog):
                                          else f"{script.name}（{script.title}）")
             name_item.setFlags(name_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, self.COL_NAME, name_item)
+            # 預設的匯入名稱：同名時自動加上 (2)、(3)；taken 避免同一個包裡的兩個腳本拿到同一個名稱
             target = QLineEdit(package.free_name(library, script.name, taken))
             taken.add(target.text())
             target.textChanged.connect(self._validate)
@@ -161,6 +168,7 @@ class ImportDialog(QDialog):
             action = QComboBox()
             action.addItem("改名匯入", RENAME)
             action.addItem("取代現有的（舊的移到資源回收筒）", REPLACE)
+            # r=row：把列號凍結在 lambda 裡，每一列的下拉選單才會對應到自己那一列
             action.currentIndexChanged.connect(lambda _i, r=row: self._on_action(r))
             self.table.setCellWidget(row, self.COL_ACTION, action)
             schedules = f"，{script.schedules} 個排程（會先停用）" if script.schedules else ""
@@ -211,6 +219,7 @@ class ImportDialog(QDialog):
 
     # -----------------------------------------------------------------------
     def items(self) -> list[package.ImportItem]:
+        """使用者的選擇換成匯入清單：只包含勾選的；選了「取代」而且真的有同名腳本時才算取代。"""
         result = []
         for row, script in enumerate(self.package.scripts):
             if not self._checks[row].isChecked():
@@ -221,6 +230,7 @@ class ImportDialog(QDialog):
         return result
 
     def _conflict(self, row: int) -> bool:
+        """這一列的「匯入後的名稱」是不是已經有同名的腳本。"""
         return (self.library.root / self._targets[row].text().strip()).exists()
 
     def _on_action(self, row: int) -> None:
@@ -235,6 +245,11 @@ class ImportDialog(QDialog):
         self._validate()
 
     def _validate(self, *_args) -> None:
+        """
+        檢查目前的選擇能不能匯入：名稱是否合法、有沒有重複、同名時有沒有選擇處理方式、要取代的腳本是否正忙。
+
+        有問題就把說明顯示在紅字區、停用「匯入」按鈕；沒問題時按鈕上顯示要匯入（取代）幾個。
+        """
         problems = []
         seen: set[str] = set()
         count = 0
@@ -264,6 +279,7 @@ class ImportDialog(QDialog):
         self.import_button.setText(f"匯入 {count} 個腳本" + (f"（取代 {replace} 個）" if replace else ""))
 
     def _show_preview(self, row: int) -> None:
+        """在下方預覽選取那一列的 main.py 與檔案清單（唯讀），讓使用者匯入前看過程式碼。"""
         if not 0 <= row < len(self.package.scripts):
             return
         script = self.package.scripts[row]
@@ -275,6 +291,7 @@ class ImportDialog(QDialog):
 
 
 def _centered(widget: QWidget) -> QWidget:
+    """把元件包在一個置中排列的容器裡（表格儲存格裡的勾選框才會置中）。"""
     box = QWidget()
     lay = QHBoxLayout(box)
     lay.setContentsMargins(0, 0, 0, 0)

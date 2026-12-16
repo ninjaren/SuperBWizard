@@ -20,6 +20,7 @@ from bwapp.scheduler.rules import Schedule
 
 @pytest.fixture
 def library(tmp_path):
+    """來源腳本庫：「名單輸入」（有圖片、資料檔、快取檔與兩個排程）和「第二個」。"""
     lib = ScriptLibrary(tmp_path / "src")
     lib.root.mkdir()
     info = lib.create("名單輸入", "from bw import *\nlog('名單')\n")
@@ -35,6 +36,7 @@ def library(tmp_path):
 
 @pytest.fixture
 def target(tmp_path):
+    """空的目的腳本庫（匯入到這裡）。"""
     lib = ScriptLibrary(tmp_path / "dst")
     lib.root.mkdir()
     return lib
@@ -54,6 +56,7 @@ def recycled(monkeypatch):
 
 
 def _zip(path: Path, files: dict[str, bytes | str]) -> Path:
+    """建立一個內容為 files 的 zip 檔（測試一般的 zip 與壞掉的腳本包）。"""
     with zipfile.ZipFile(path, "w") as zf:
         for name, data in files.items():
             zf.writestr(name, data)
@@ -79,6 +82,7 @@ def test_export_contents_and_manifest(library, tmp_path):
 
 
 def test_export_without_schedules(library, tmp_path):
+    """匯出時不包含排程：meta.json 裡沒有 schedules，原本的腳本不受影響。"""
     path = pk.export_scripts(library, ["名單輸入"], tmp_path / "a.bwpack", include_schedules=False).path
     with zipfile.ZipFile(path) as zf:
         meta = json.loads(zf.read("名單輸入/meta.json").decode("utf-8"))
@@ -88,6 +92,7 @@ def test_export_without_schedules(library, tmp_path):
 
 
 def test_export_errors(library, tmp_path):
+    """沒有選腳本、或腳本不存在時不能匯出，也不會留下半個檔案。"""
     with pytest.raises(pk.PackageError):
         pk.export_scripts(library, [], tmp_path / "a.bwpack")
     with pytest.raises(pk.PackageError, match="找不到"):
@@ -119,6 +124,7 @@ def test_round_trip_disables_schedules(library, target, tmp_path):
 
 
 def test_import_conflict_rename_and_replace(library, target, tmp_path, recycled):
+    """同名時：不指定就拒絕；可以改名成「名稱 (2)」匯入，或取代（舊的移到資源回收筒）。"""
     target.create("名單輸入", "old\n")
     path = pk.export_scripts(library, ["名單輸入"], tmp_path / "a.bwpack").path
     pkg = pk.read_package(path)
@@ -140,6 +146,7 @@ def test_import_conflict_rename_and_replace(library, target, tmp_path, recycled)
 
 
 def test_import_item_validation(library, target, tmp_path):
+    """匯入清單有錯（腳本不存在、名稱不合法、兩個匯入成同名）時全部不匯入。"""
     pkg = pk.read_package(pk.export_scripts(library, ["名單輸入", "第二個"], tmp_path / "a.bwpack").path)
     with pytest.raises(pk.PackageError, match="沒有"):
         pk.import_scripts(target, pkg, [pk.ImportItem("不存在", "x")])
@@ -157,6 +164,7 @@ def test_import_failure_leaves_nothing(library, target, tmp_path, monkeypatch):
     real = shutil.copyfileobj
 
     def flaky(src, dst, *args):
+        """第 4 次複製時模擬磁碟已滿，其他時候照常複製。"""
         calls["n"] += 1
         if calls["n"] == 4:
             raise OSError("磁碟已滿")
@@ -169,6 +177,7 @@ def test_import_failure_leaves_nothing(library, target, tmp_path, monkeypatch):
 
 
 def test_plain_zip_layouts(tmp_path, target):
+    """一般的 zip（不是匯出的腳本包）也能匯入：各種資料夾結構都認得，沒有 meta.json 時補一個。"""
     # 最上層就是 main.py：名稱用 zip 的檔名
     pkg = pk.read_package(_zip(tmp_path / "自動回覆.zip", {"main.py": "log(1)\n", "images/a.png": b"x"}))
     assert [(s.name, s.prefix) for s in pkg.scripts] == [("自動回覆", "")]
@@ -203,12 +212,14 @@ def test_system_encoded_names_from_windows_explorer(tmp_path):
 @pytest.mark.parametrize("name", ["../evil/main.py", "x/../../main.py", "/abs/main.py", "C:/x/main.py",
                                   "x/CON/main.py", "x/a:b.py"])
 def test_unsafe_paths_rejected(tmp_path, name):
+    """危險的路徑（絕對路徑、..、磁碟代號等，見 parametrize）一律拒絕。"""
     path = _zip(tmp_path / "bad.zip", {"x/main.py": "1", name: "evil"})
     with pytest.raises(pk.PackageError):
         pk.read_package(path)
 
 
 def test_symlink_encrypted_duplicate_rejected(tmp_path):
+    """符號連結、加密的檔案、重複的檔名一律拒絕。"""
     path = tmp_path / "link.zip"
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr("x/main.py", "1")
@@ -237,6 +248,7 @@ def test_symlink_encrypted_duplicate_rejected(tmp_path):
 
 
 def test_size_and_count_limits(tmp_path, monkeypatch):
+    """單一檔案太大、總大小太大、檔案太多時拒絕（避免壓縮炸彈）。"""
     path = _zip(tmp_path / "big.zip", {"x/main.py": "1", "x/data.bin": b"0" * 5000})
     monkeypatch.setattr(pk, "MAX_FILE_BYTES", 1000)
     with pytest.raises(pk.PackageError, match="太大"):
@@ -252,6 +264,7 @@ def test_size_and_count_limits(tmp_path, monkeypatch):
 
 
 def test_not_a_package(tmp_path):
+    """找不到檔案、不是 zip、裡面沒有腳本、或是更新版本的格式時，給出看得懂的錯誤。"""
     with pytest.raises(pk.PackageError, match="找不到"):
         pk.read_package(tmp_path / "none.bwpack")
     (tmp_path / "text.bwpack").write_text("hello", encoding="utf-8")
@@ -266,6 +279,7 @@ def test_not_a_package(tmp_path):
 
 
 def test_cleanup_staging(target):
+    """上一次匯入中斷留下的暫存資料夾會被清掉。"""
     (target.root / ".bwpack-1234abcd" / "x").mkdir(parents=True)
     pk.cleanup_staging(target)
     assert list(target.root.iterdir()) == []
@@ -340,6 +354,7 @@ def test_import_dialog_conflicts(ai_app, library, target, tmp_path):
 
 
 def test_export_dialog(ai_app, library):
+    """匯出對話框：預設勾選目前的腳本、全選、預設檔名與按鈕文字。"""
     from bwapp.gui.package_ui import ExportDialog
 
     dialog = ExportDialog(library, "第二個")
@@ -354,6 +369,7 @@ def test_export_dialog(ai_app, library):
 
 
 def test_main_window_export_and_replace_current(gui, tmp_path, recycled, monkeypatch):
+    """從主視窗匯出、再匯入取代目前開著的腳本：編輯器重新載入新內容。"""
     from PySide6.QtWidgets import QMessageBox
 
     messages = []

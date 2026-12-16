@@ -46,6 +46,7 @@ def _segments(line: _ocr._Line) -> tuple[tuple[str, Region], ...]:
     boxes: list[Region] = []
 
     def flush() -> None:
+        """把累積的字元收成一段（連同所有字元範圍的聯集），再清空準備下一段。"""
         if current and boxes:
             segments.append(("".join(current), _ocr._union(boxes)))
         current.clear()
@@ -114,6 +115,7 @@ def text_at(lines: list[TextLine], p: Point, margin: int = 4) -> tuple[str, Regi
     if not candidates:
         return None
     def rank(li: TextLine) -> tuple[bool, float]:
+        """排序用：先比「不放寬也包含 p」（False 排前面），再比垂直中心離 p 多遠。"""
         r = li.region
         inside = r.left <= p.x < r.right and r.top <= p.y < r.bottom
         return not inside, abs(p.y - (r.top + r.height / 2))
@@ -123,6 +125,7 @@ def text_at(lines: list[TextLine], p: Point, margin: int = 4) -> tuple[str, Regi
         return line.text, line.region
 
     def distance(word: tuple[str, Region]) -> int:
+        """一段文字離 p 的水平距離：p 在這段的左右範圍內就是 0。"""
         r = word[1]
         if r.left <= p.x < r.right:
             return 0
@@ -142,6 +145,7 @@ def warm_up() -> None:
         return
 
     def load() -> None:
+        """背景執行緒：載入辨識模型（第一次要幾秒）。"""
         try:
             _ocr._get_engine()
         except Exception:  # noqa: BLE001 - 任何錯誤都只是預先載入失敗
