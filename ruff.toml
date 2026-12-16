@@ -1,0 +1,27 @@
+# ruff 設定：固定檢查規則，避免 ruff 改版後預設規則變動造成結果不一致
+target-version = "py311"
+line-length = 120
+# ai_history：AI 改寫腳本前的備份（使用者資料，不是專案的程式碼）
+extend-exclude = ["build", "dist", "ai_history"]
+
+[lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import 排序
+    "UP",       # 新版 Python 語法
+    "B",        # 常見錯誤寫法
+    "BLE",      # 攔截所有例外（需要時以 noqa 標明原因）
+    "N",        # 命名規則（英文命名）
+    "RUF",      # ruff 自己的規則
+]
+ignore = [
+    # 中文註解與字串中的全形標點（，：（））是刻意的，不是打錯字
+    "RUF001", "RUF002", "RUF003",
+    # bw.__all__ 依功能分組排列，比字母順序好讀
+    "RUF022",
+]
+
+[lint.per-file-ignores]
+# 使用者腳本刻意使用 from bw import *，讓指令可以直接呼叫
+"scripts/**" = ["F403", "F405"]

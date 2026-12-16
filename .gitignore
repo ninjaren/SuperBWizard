@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# 打包產物
+build/
+dist/
+/*.spec
+.ruff_cache/
+
+# 使用者設定（視窗位置、熱鍵等）
+settings.ini
+
+# 執行時產生的紀錄（AI 連線紀錄、工作排程器執行腳本的紀錄）
+logs/
+
+# 範例腳本執行時產生的檔案
+scripts/notepad_demo/notepad.png
+scripts/*/output/
+scripts/image_search_practice/images/
+
+# 編輯器
+.vscode/
+.idea/

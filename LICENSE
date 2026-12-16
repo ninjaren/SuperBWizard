@@ -1,0 +1,116 @@
+Button Wizard
+Copyright (c) 2026 ninjaren. All rights reserved.
+
+====================================================================
+繁體中文
+====================================================================
+
+本儲存庫的原始碼、文件、圖片與其他所有內容（以下稱「本軟體」）的著作權
+屬於著作權人所有，保留一切權利。本軟體公開於 GitHub，原始碼僅供閱讀；
+除下列第 1 條允許的個人執行之外，不授予任何權利。
+
+1. 允許個人執行
+   個人可以免費下載並在自己使用的電腦上執行本軟體，用於個人、非商業的
+   用途。可以執行的版本是：
+   (a) 著作權人在本儲存庫 Releases 發佈的官方版本；或
+   (b) 本儲存庫中未經修改的原始碼。
+   執行時可以：
+   - 用本軟體撰寫、錄製、執行自己的腳本；
+   - 為了自己學習或使用，修改本軟體附帶的範例腳本與教學中的範例程式。
+
+2. 不允許的事項
+   未經著作權人事先書面同意，不得：
+   - 修改本軟體（第 1 條的範例腳本與範例程式除外），或以本軟體製作衍生作品；
+   - 複製、發佈、散布、再授權、出租或販售本軟體或其任何部分，包括把原始碼
+     或程式的任何部分放進其他軟體；
+   - 把本軟體用於商業用途，包括在公司、機關或其他組織的業務中使用，或用來
+     替他人提供服務。
+
+3. 你的腳本
+   你用本軟體自己撰寫或錄製的腳本屬於你。若腳本中包含本軟體範例腳本或
+   教學的內容，那些內容的著作權仍屬於著作權人。
+
+4. GitHub
+   依 GitHub 服務條款，GitHub 使用者可以在 GitHub 網站上檢視本儲存庫，
+   以及在 GitHub 上 fork 本儲存庫。fork 不代表取得第 1 條以外的任何權利。
+
+5. 第三方元件
+   本軟體使用的第三方元件依其各自的授權條款發佈（見 packaging/licenses
+   與發佈版的 licenses 資料夾），不受本條款限制。
+
+6. 不附擔保
+   本軟體依「現狀」提供，不附任何明示或默示的擔保。本軟體會實際操作電腦，
+   使用者應自行負責使用方式與結果。在法律允許的最大範圍內，著作權人不對
+   因本軟體所生的任何損害負責。
+
+7. 終止
+   違反本條款時，第 1 條的授權自動終止，必須停止使用並刪除本軟體。
+
+8. 其他授權
+   商業使用、修改或散布等其他授權，請透過 GitHub 聯絡著作權人。
+
+====================================================================
+English
+====================================================================
+
+The source code, documentation, images and all other contents of this
+repository (the "Software") are the property of the copyright holder.
+All rights reserved. The Software is published on GitHub and its source
+code is available for viewing; no rights are granted except the personal
+use permitted in section 1.
+
+1. Personal use permitted
+   An individual may download and run the Software free of charge, on
+   computers they use themselves, for personal, non-commercial purposes.
+   This applies to:
+   (a) official releases published by the copyright holder in this
+       repository's Releases; or
+   (b) the unmodified source code in this repository.
+   While doing so, you may:
+   - write, record and run your own scripts with the Software;
+   - modify the sample scripts and the example code in the tutorials that
+     come with the Software, for your own learning or use.
+
+2. Not permitted
+   Without the prior written permission of the copyright holder, you may
+   not:
+   - modify the Software (except the sample scripts and example code in
+     section 1), or create derivative works based on it;
+   - copy, publish, distribute, sublicense, rent or sell the Software or
+     any part of it, including putting any part of its source code into
+     other software;
+   - use the Software for commercial purposes, including use in the
+     business of a company, government agency or other organization, or
+     to provide services to others.
+
+3. Your scripts
+   Scripts you write or record yourself with the Software belong to you.
+   Any content taken from the Software's sample scripts or tutorials
+   remains the property of the copyright holder.
+
+4. GitHub
+   As provided by the GitHub Terms of Service, GitHub users may view this
+   repository and fork it on GitHub. A fork does not grant any rights
+   beyond section 1.
+
+5. Third-party components
+   Third-party components used by the Software are distributed under
+   their own licenses (see packaging/licenses and the licenses folder of
+   the release build) and are not affected by these terms.
+
+6. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED. THE SOFTWARE OPERATES THE COMPUTER FOR REAL; YOU ARE
+   RESPONSIBLE FOR HOW YOU USE IT AND FOR THE RESULTS. TO THE MAXIMUM
+   EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDER SHALL NOT BE LIABLE FOR
+   ANY DAMAGES ARISING FROM THE SOFTWARE.
+
+7. Termination
+   If you breach these terms, the permission in section 1 ends
+   automatically and you must stop using and delete the Software.
+
+8. Other licenses
+   For commercial use, modification, distribution or any other license,
+   contact the copyright holder through GitHub.
+
+If the two versions differ, the Traditional Chinese version prevails.

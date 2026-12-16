@@ -1,0 +1,8 @@
+# Development dependencies (keep ASCII-only, see requirements.txt)
+-r requirements.txt
+pytest>=8.0
+ruff>=0.8
+pyinstaller>=6.10
+# Official MCP SDK: used only by tests (its client checks our own MCP server, bwapp/ai/protocol.py).
+# Not bundled - the shipped build implements the stdio protocol itself.
+mcp>=2.3,<3
