@@ -1,0 +1,19 @@
+# Cloudflare Pages 的回應標頭設定（這個檔案本身不會公開）
+#
+# Content-Security-Policy：預設全部禁止，只開放頁面真的用到的東西。
+#   就算有人設法塞進程式碼，瀏覽器也不會執行。
+#   外部來源只有 Google Fonts（標題字型）。之後若要加流量分析、影片等外部服務，要在這裡加上它的網域。
+# Strict-Transport-Security：一年內一律用 HTTPS 連線。
+# X-Frame-Options 與 frame-ancestors：不讓別的網站把這一頁嵌進去，騙人點擊。
+# Permissions-Policy：關掉用不到的相機、麥克風、定位等權限。
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), display-capture=()
+  Cross-Origin-Opener-Policy: same-origin
+# 圖片快取一天，更新截圖後最晚隔天生效
+/images/*
+  Cache-Control: public, max-age=86400

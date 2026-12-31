@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button Wizard 按鍵精靈：讓電腦自己動滑鼠、打字、看畫面</title>
+<meta name="description" content="Windows 上的按鍵精靈。錄下操作就變成 Python 腳本，還能找圖、離線辨識中文、背景操作、定時執行，也能讓 AI 幫你寫腳本。個人非商業使用免費。">
+<meta name="theme-color" content="#DDD2F8">
+<!-- 分享到 LINE、Facebook 時顯示的標題與圖片。
+     網址確定後，把 og:image 改成完整網址（例如 https://你的網域/images/social-card.jpg），預覽圖才會出現。 -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Button Wizard 按鍵精靈">
+<meta property="og:description" content="重複的滑鼠鍵盤工作，交給住在電腦裡的小精靈。">
+<meta property="og:image" content="/images/social-card.jpg">
+<link rel="icon" href="images/favicon.png" type="image/png">
+<!-- 標題用粉圓體（和 Logo 的圓胖字搭配）；內文用系統字型，載入比較快 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到主要內容</a>
+
+<!-- ===== 頁首 ===== -->
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#main"><img src="images/favicon.png" alt="" width="36" height="36">Button Wizard</a>
+    <nav aria-label="頁面導覽">
+      <a href="#start">不用寫程式</a>
+      <a href="#features">功能</a>
+      <a href="#ai">AI</a>
+      <a href="#uses">用途</a>
+      <a href="#safety">安全</a>
+      <a href="#download">下載</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ===== 首屏 ===== -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-text">
+      <h1><span>重複的滑鼠鍵盤工作，</span><span>交給小精靈</span></h1>
+      <p class="lead">Button Wizard 是 Windows 上的按鍵精靈。你示範一次，它就記成腳本；之後點擊、打字、看畫面找按鈕，都由它照著做。</p>
+      <p class="actions">
+        <a class="key key-mint" rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/releases/latest">下載 Windows 版</a>
+        <a class="key key-white" href="#demo">先看它動一次</a>
+      </p>
+      <p class="note">Windows 10／11（64 位元），解壓縮就能用，不必安裝 Python。個人非商業使用免費。</p>
+    </div>
+    <img class="mascot" src="images/mascot.webp" width="862" height="724" alt="戴著紫色魔法帽的小精靈，坐在綠色的 Enter 鍵上揮著游標魔杖">
+  </div>
+</section>
+
+<!-- ===== 互動示範：按 F10 重播一次真實執行的紀錄（邏輯在 js/main.js） ===== -->
+<section class="demo" id="demo">
+  <div class="wrap">
+    <h2><span>按下 F10，</span><span>看它讀懂一張收據</span></h2>
+    <p class="intro">這個腳本會讀出記事本裡的字、找到訂單編號、把金額加總，最後在「確認」後面補上一句話。整段都在背景進行，不會動到你的滑鼠。</p>
+    <div class="stage" id="stage">
+      <pre class="code" aria-label="示範腳本"><code><span data-line="0">text = w.read_text()</span>
+<span data-line="1">order = w.find_text(r"A-\d+-\d+", regex=True)</span>
+<span data-line="1">log(f"訂單編號：{order.text}")</span>
+<span data-line="2">for item in w.ocr():</span>
+<span data-line="2">    m = re.search(r"([\d,]+)\s*元", item.text)</span>
+<span data-line="2">    if m:</span>
+<span data-line="2">        total += int(m[1].replace(",", ""))</span>
+<span data-line="3">log(f"總金額：{total} 元")</span>
+<span data-line="4">w.click_text("確認")</span>
+<span data-line="5">w.press("end")</span>
+<span data-line="5">w.type_text(" 已確認")</span></code></pre>
+      <div class="stage-side">
+        <div class="paper">
+          <div class="bar">記事本</div>
+          <div class="paper-body">
+            <p>購物收據</p>
+            <p>訂單編號 <mark data-hit="1">A-20261215-007</mark></p>
+            <p>鍵盤 <mark data-hit="2">1,290 元</mark></p>
+            <p>滑鼠 <mark data-hit="2">590 元</mark></p>
+            <p>運費 <mark data-hit="2">60 元</mark></p>
+            <p>備註：請在這裡<mark data-hit="4">確認</mark><span id="typed"></span></p>
+          </div>
+        </div>
+        <div class="log" id="log" role="log" aria-label="執行日誌"><p class="muted">日誌會出現在這裡</p></div>
+      </div>
+      <div class="stage-key">
+        <button class="key key-big" id="run" type="button"><b>F10</b><span id="run-label">執行</span></button>
+        <p>執行中再按一次就會立刻停止，真正的程式也一樣。</p>
+      </div>
+    </div>
+    <p class="note">這是網頁上的重播，內容取自內建範例 <code>text_reader</code> 的實際執行結果，程式碼有精簡。</p>
+  </div>
+</section>
+
+<!-- ===== 主畫面 ===== -->
+<section class="main-window">
+  <div class="wrap">
+    <h2><span>寫、跑、看結果，</span><span>都在同一個視窗</span></h2>
+    <figure class="win">
+      <div class="bar">text_reader - Button Wizard</div>
+      <a class="shot" href="images/main-running.webp"><img src="images/main-running.webp" width="2360" height="1520" loading="lazy" alt="Button Wizard 主視窗：左邊是腳本清單，右邊是有顏色標示的程式碼，正在執行的第 61 行以綠色標出，下方日誌列出辨識到的金額"></a>
+    </figure>
+    <div class="tour">
+      <div><h3>左邊是你的腳本</h3><p>每個腳本是一個資料夾，裝著程式碼和圖片。按右鍵可以改名、設排程、匯出。內附 13 個有中文註解的範例。</p></div>
+      <div><h3>中間是程式碼</h3><p>有顏色標示、行號和自動縮排。執行時綠色那一行就是目前跑到的地方，卡在哪裡一看就知道。</p></div>
+      <div><h3>下面是日誌</h3><p>腳本回報的訊息都在這裡。出錯時會寫明是哪一行、什麼原因，點兩下就跳到那一行。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 不用寫程式的三種方式 ===== -->
+<section class="start" id="start">
+  <div class="wrap">
+    <h2><span>不會寫程式，</span><span>也能從這三個工具開始</span></h2>
+
+    <article class="row">
+      <div class="row-text">
+        <h3>錄製：你做一次，它寫成腳本</h3>
+        <p>按 <kbd>Ctrl</kbd>＋<kbd>R</kbd> 開始錄，照平常的方式操作，再按 <kbd>F10</kbd> 結束。點擊、拖曳、打字、組合鍵和滾輪，都會整理成看得懂的指令。</p>
+        <p>點在按鈕文字上時，它會記住那幾個字。下次視窗換了位置，它還是找得到「送出」；真的找不到，才點原本的座標。</p>
+      </div>
+      <figure class="win">
+        <div class="bar">錄製完成</div>
+        <a class="shot" href="images/record-result.webp"><img src="images/record-result.webp" width="1440" height="1120" loading="lazy" alt="錄製完成的視窗：4.9 秒的操作整理成 4 個動作，點擊「查詢」和「送出」自動變成 click_text 指令"></a>
+      </figure>
+    </article>
+
+    <article class="row flip">
+      <div class="row-text">
+        <h3><span>抓座標：點一下畫面，</span><span>拿到現成的指令</span></h3>
+        <p>放大鏡讓你對準到一個像素，方向鍵可以微調。點下去之後，座標、顏色、所在的視窗和底下的文字都會列出來。</p>
+        <p>選一段想要的程式碼，雙擊就插入編輯器。</p>
+      </div>
+      <div class="pair">
+        <figure class="win"><a class="shot" href="images/pick-overlay.webp"><img src="images/pick-overlay.webp" width="1520" height="760" loading="lazy" alt="抓座標的畫面：十字線對準「送出」按鈕，旁邊有放大鏡、座標與顏色"></a></figure>
+        <figure class="win">
+          <div class="bar">抓取結果</div>
+          <a class="shot" href="images/pick-result.webp"><img src="images/pick-result.webp" width="1040" height="720" loading="lazy" alt="抓取結果視窗：認出游標底下的文字是「送出」，列出點擊文字、等待文字等程式碼"></a>
+        </figure>
+      </div>
+    </article>
+
+    <article class="row">
+      <div class="row-text">
+        <h3>框選讀文字：圈起來，就讀出來</h3>
+        <p>不能複製文字的舊系統也沒關係。拖曳一個範圍，它會辨識裡面的中文、英文和數字，結果可以直接複製，也可以變成腳本裡的一行指令。</p>
+      </div>
+      <div class="pair">
+        <figure class="win"><a class="shot" href="images/text-overlay.webp"><img src="images/text-overlay.webp" width="1520" height="760" loading="lazy" alt="框選讀文字的畫面：用藍框圈出訂單編號、商品名稱和數量，範圍外變暗"></a></figure>
+        <figure class="win">
+          <div class="bar">框選讀文字</div>
+          <a class="shot" href="images/text-result.webp"><img src="images/text-result.webp" width="1164" height="986" loading="lazy" alt="框選讀文字的結果：辨識出 8 行文字，並提供讀文字、讀數字的程式碼"></a>
+        </figure>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- ===== 功能細節 ===== -->
+<section class="features" id="features">
+  <div class="wrap">
+    <h2><span>它會看、會等，</span><span>也會自己安排時間</span></h2>
+
+    <article class="row">
+      <div class="row-text">
+        <h3>視窗被蓋住，照樣做事</h3>
+        <p>很多程式可以在背景點擊、打字、截圖、找圖和讀字。腳本在後面跑，你在前面繼續用電腦。</p>
+        <p>想知道一個按鈕該怎麼操作，就打開視窗偵測工具，把滑鼠移過去。它會列出視窗與控制項的資料，並準備好對應的程式碼。</p>
+        <p class="aside">部分遊戲和瀏覽器類程式不接受背景點擊，這時可以改用一般的滑鼠操作。</p>
+      </div>
+      <figure class="win">
+        <div class="bar">視窗偵測工具</div>
+        <a class="shot" href="images/window-spy.webp"><img src="images/window-spy.webp" width="1800" height="1160" loading="lazy" alt="視窗偵測工具正在查看記事本：左邊是標題、類別、座標與程式碼，右邊是控制項的樹狀圖"></a>
+      </figure>
+    </article>
+
+    <article class="row flip">
+      <div class="row-text">
+        <h3>時間到了，自己開始</h3>
+        <p>每天、每週幾、每隔幾分鐘、只做一次，或程式啟動時執行。一個腳本可以有好幾個排程。</p>
+        <p>Button Wizard 可以縮在系統匣等時間，也可以交給 Windows 工作排程器，沒開著也會執行。同一時間只跑一個腳本，其他的會排隊。</p>
+        <p class="aside">腳本要看得到畫面，所以電腦需要登入，而且不能鎖定。</p>
+      </div>
+      <div class="pair">
+        <figure class="win">
+          <div class="bar">排程：timed_screenshots</div>
+          <a class="shot" href="images/schedule-edit.webp"><img src="images/schedule-edit.webp" width="1646" height="1040" loading="lazy" alt="排程設定視窗：週一到週五 9 點到 18 點，每 30 分鐘執行一次"></a>
+        </figure>
+        <figure class="win">
+          <div class="bar">排程總覽</div>
+          <a class="shot" href="images/schedule-overview.webp"><img src="images/schedule-overview.webp" width="1800" height="660" loading="lazy" alt="排程總覽：列出 5 個排程的時間、執行方式、下一次執行與狀態"></a>
+        </figure>
+      </div>
+    </article>
+
+    <article class="row">
+      <div class="row-text">
+        <h3><span>打包成一個檔案，</span><span>帶到另一台電腦</span></h3>
+        <p>把一個或多個腳本匯出成 <code>.bwpack</code>。匯入前可以先看完裡面的程式碼，名稱重複時由你決定改名或取代，附帶的排程一律先停用。</p>
+      </div>
+      <figure class="win">
+        <div class="bar">匯入腳本包：office_tools.bwpack</div>
+        <a class="shot" href="images/package-import.webp"><img src="images/package-import.webp" width="1800" height="1120" loading="lazy" alt="匯入腳本包的視窗：列出 3 個腳本，下方可以預覽程式碼，上方提醒不要匯入看不懂的腳本"></a>
+      </figure>
+    </article>
+
+    <h3 class="ref-title" id="reference">完整功能清單</h3>
+    <p class="intro">點開類別，看每項功能和對應的指令。</p>
+
+    <details open>
+      <summary>滑鼠與鍵盤</summary>
+      <dl class="ref">
+        <div><dt>點擊</dt><dd>左鍵、右鍵、中鍵、雙擊，可設定次數與間隔。<code>click(500, 300)</code></dd></div>
+        <div><dt>移動</dt><dd>瞬間到達或平滑移動，也能用相對距離轉動 3D 視角。<code>move(x, y)</code></dd></div>
+        <div><dt>拖曳與滾輪</dt><dd>拖檔案、框選、畫線，上下左右捲動。<code>drag((10, 10), (300, 200))</code></dd></div>
+        <div><dt>打字</dt><dd>中文、日文、表情符號直接輸入，不用切換輸入法。<code>type_text("你好 😀")</code></dd></div>
+        <div><dt>按鍵與組合鍵</dt><dd>單鍵、連按、長按和任意組合。腳本結束時自動放開，不會卡鍵。<code>hotkey("ctrl", "s")</code></dd></div>
+        <div><dt>自訂開關</dt><dd>偵測你按了哪個鍵，做出「按 F8 開始」的腳本。<code>is_pressed("f8")</code></dd></div>
+      </dl>
+    </details>
+    <details>
+      <summary>找圖、找色與截圖</summary>
+      <dl class="ref">
+        <div><dt>找圖</dt><dd>在螢幕上找出一張小圖的位置，可調整相似度與範圍。<code>find_image("images/ok.png")</code></dd></div>
+        <div><dt>等畫面</dt><dd>等某個圖示出現或消失，不必猜要等幾秒。<code>wait_image("images/done.png")</code></dd></div>
+        <div><dt>比對顏色</dt><dd>判斷某一點是不是指定的顏色，例如燈號變紅。<code>color_match(x, y, "#FF0000")</code></dd></div>
+        <div><dt>找色</dt><dd>在範圍內找出某個顏色的位置。<code>find_color("#2ECC71")</code></dd></div>
+        <div><dt>截圖</dt><dd>全螢幕、指定範圍或指定螢幕，存成 PNG 或 JPG。<code>capture(region)</code></dd></div>
+        <div><dt>多螢幕</dt><dd>支援多台螢幕和不同的縮放比例。<code>monitors()</code></dd></div>
+      </dl>
+    </details>
+    <details>
+      <summary>文字辨識</summary>
+      <dl class="ref">
+        <div><dt>讀文字</dt><dd>讀出繁中、簡中、英文與數字。<code>read_text(region)</code></dd></div>
+        <div><dt>點文字</dt><dd>看到哪幾個字就點哪裡，不必先截圖。<code>click_text("下一步")</code></dd></div>
+        <div><dt>等文字</dt><dd>等「下載完成」出現，或等「載入中」消失。<code>wait_text("下載完成")</code></dd></div>
+        <div><dt>讀數字</dt><dd>金額、數量、進度，自動處理千分位逗號。<code>read_number(region)</code></dd></div>
+        <div><dt>容許認錯字</dt><dd>模糊比對能找到差一個字的結果，繁簡也通用。<code>find_text("傳送訊息", fuzzy=True)</code></dd></div>
+        <div><dt>完全離線</dt><dd>辨識模型就在程式裡，不需要網路，辨識時不會把畫面傳出去。</dd></div>
+      </dl>
+    </details>
+    <details>
+      <summary>視窗與背景操作</summary>
+      <dl class="ref">
+        <div><dt>找視窗</dt><dd>用標題、類別或程式名稱找，也能等它出現。<code>Window.wait(title="記事本")</code></dd></div>
+        <div><dt>排視窗</dt><dd>移動、改大小、放大、縮小、帶到最前面、關閉。<code>w.move_to(0, 0)</code></dd></div>
+        <div><dt>背景點擊與打字</dt><dd>用視窗內的座標操作，不會動到你的滑鼠。<code>w.click(170, 88)</code></dd></div>
+        <div><dt>背景看畫面</dt><dd>被蓋住的視窗也能截圖、找圖、讀字。<code>w.read_text()</code></dd></div>
+        <div><dt>讀寫文字框</dt><dd>直接取出或填入控制項的內容。<code>w.set_text("內容")</code></dd></div>
+      </dl>
+    </details>
+    <details>
+      <summary>執行、排程與擴充</summary>
+      <dl class="ref">
+        <div><dt>全域熱鍵</dt><dd><kbd>F10</kbd> 執行或停止，<kbd>F9</kbd> 暫停或繼續。程式縮小時也有效，按鍵可以更換。</dd></div>
+        <div><dt>獨立執行</dt><dd>腳本在自己的行程裡跑，就算當掉也不會拖垮主程式。</dd></div>
+        <div><dt>排程</dt><dd>固定時間、間隔、單次或啟動時執行，並有總覽可以查下一次時間。</dd></div>
+        <div><dt>命令列</dt><dd>不開視窗也能執行腳本，方便接到其他流程。<code>ButtonWizardCLI.exe run 腳本名稱</code></dd></div>
+        <div><dt>完整的 Python</dt><dd>判斷、迴圈、檔案、日期、網路都能用，並內建 numpy 與 OpenCV。</dd></div>
+        <div><dt>自己的函式庫</dt><dd>常用的功能寫成另一個 <code>.py</code> 檔，用 <code>import</code> 共用。</dd></div>
+      </dl>
+    </details>
+  </div>
+</section>
+
+<!-- ===== AI ===== -->
+<section class="ai" id="ai">
+  <div class="wrap">
+    <h2><span>讓 AI 幫你寫，</span><span>由你決定要不要跑</span></h2>
+    <p class="intro">接上 Claude、Cursor 等支援 MCP 的 AI 工具，用說的就能請它寫腳本、檢查錯誤、再修正。Button Wizard 這邊不需要金鑰。</p>
+    <div class="ai-grid">
+      <figure class="win">
+        <div class="bar">確認執行</div>
+        <a class="shot" href="images/ai-confirm.webp"><img src="images/ai-confirm.webp" width="1520" height="1040" loading="lazy" alt="確認執行視窗：用紅色和綠色標出 AI 把截圖間隔從 10 秒改成 30 秒，下方有執行與不要執行按鈕"></a>
+        <figcaption>AI 改過的腳本，執行前會列出每一處差異。</figcaption>
+      </figure>
+      <figure class="win">
+        <div class="bar">AI 接口設定</div>
+        <a class="shot" href="images/ai-settings.webp"><img src="images/ai-settings.webp" width="1360" height="1200" loading="lazy" alt="AI 接口設定視窗：分別勾選是否允許 AI 執行腳本、執行前確認，以及是否允許看畫面"></a>
+        <figcaption>執行腳本、看畫面，都是分開的開關。</figcaption>
+      </figure>
+    </div>
+    <ul class="plain">
+      <li><b>改壞了可以還原。</b>AI 每次覆寫前都會自動備份。</li>
+      <li><b>排程不會偷跑。</b>還沒確認過的修改，時間到了也不會執行。</li>
+      <li><b>看畫面要另外同意。</b>開啟後畫面內容會傳給你使用的 AI 服務，請只在需要時打開。</li>
+      <li><b>隨時可以中斷。</b>按一下就切斷所有 AI 連線，AI 做過的事都留有紀錄。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ===== 用途 ===== -->
+<section class="uses" id="uses">
+  <div class="wrap">
+    <h2>可以拿它來做什麼</h2>
+    <div class="use-list">
+      <div><h3>整理資料</h3><p>把一份名單逐筆填進表單。從不能複製的畫面讀出單號和金額，存成 CSV。</p></div>
+      <div><h3>盯著畫面</h3><p>轉檔完成就響一聲。畫面出現「錯誤」就截圖。每隔一段時間記錄一個數值。</p></div>
+      <div><h3>每天的例行公事</h3><p>登入後打開常用程式、排好視窗位置，再依序按完固定的按鈕。</p></div>
+      <div><h3>測試自己的程式</h3><p>同一組操作重複幾百次，檢查訊息有沒有出現，失敗時自動留下截圖。</p></div>
+      <div><h3>學寫程式</h3><p>滑鼠自己動、小畫家自己畫螺旋，每一行程式都看得到結果。<a rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/blob/main/docs/KIDS_GUIDE.md">小學生教學</a>從第一句咒語教起。</p></div>
+      <div><h3>減少手的負擔</h3><p>把一連串點擊變成一個按鍵，讓手腕少做一點重複的動作。</p></div>
+    </div>
+    <p class="aside">線上遊戲、公司、學校和網站常有禁止自動化的規定，使用前請先確認。</p>
+  </div>
+</section>
+
+<!-- ===== 安全與限制 ===== -->
+<section class="safety" id="safety">
+  <div class="wrap safety-grid">
+    <div>
+      <h2>先記住兩個鍵</h2>
+      <div class="two-keys">
+        <p><span class="key key-coral key-static">F10</span><span><b>立刻停止。</b>沒在執行時按下則是開始。</span></p>
+        <p><span class="key key-yellow key-static">F9</span><span><b>暫停。</b>再按一次就繼續。</span></p>
+      </div>
+      <p>不管 Button Wizard 被蓋住還是縮小，這兩個鍵都有效。覺得不對勁就先按 F10，按住的按鍵和滑鼠會自動放開。部分筆電要同時按住 Fn。</p>
+      <p>腳本就是程式，能刪檔案也能上網。別人給的腳本，看過再執行。</p>
+    </div>
+    <div>
+      <h2>它做不到的事</h2>
+      <ul class="plain">
+        <li>只支援 Windows，沒有 macOS 和 Linux 版。</li>
+        <li>電腦鎖定或登出時無法操作。</li>
+        <li>不能操作 Windows 的系統管理員確認視窗（UAC）。</li>
+        <li>不支援驗證碼。藝術字、很小的字和直排文字比較容易認錯。</li>
+        <li>有反作弊機制的遊戲可能會擋掉模擬輸入。</li>
+        <li>防毒軟體偶爾會誤判這類模擬鍵盤滑鼠的程式。</li>
+      </ul>
+    </div>
+  </div>
+  <!-- 資訊安全注意事項（內容依照 0.1.0 版的實際行為；程式改了要一起更新） -->
+  <div class="wrap security" id="security">
+    <h2>資訊安全注意事項</h2>
+    <p>Button Wizard 在你的電腦上執行，不會把腳本或畫面上傳。使用時請留意下面幾件事。</p>
+    <dl class="security-list">
+      <div><dt>錄製時不要打密碼</dt><dd>錄製會記下你按的每個鍵，密碼也會變成腳本裡看得懂的文字。輸入密碼前先按 F9 暫停，打完再按一次繼續。</dd></div>
+      <div><dt>不要把密碼寫進腳本</dt><dd>腳本是純文字檔，拿到檔案的人都能打開看。請改用網站或程式本身的記住登入功能。</dd></div>
+      <div><dt>別人的腳本先看過再執行</dt><dd>腳本能刪檔案、上網、操作你的帳號。除了 <code>main.py</code>，其他 <code>.py</code> 檔也要看；看不懂就不要執行。</dd></div>
+      <div><dt>分享前先檢查</dt><dd>匯出腳本包會把整個腳本資料夾打包。先確認裡面沒有帳號、個人資料，或拍到私人內容的截圖。</dd></div>
+      <div><dt>讓 AI 看畫面前，先收好私人內容</dt><dd>AI 讀到的腳本和畫面會傳給你使用的 AI 服務。看畫面的權限預設關閉，需要時再打開，用完就關。</dd></div>
+      <div><dt>保留執行前的確認</dt><dd>AI 可能寫錯，也可能被網頁上的文字誤導。它改過的腳本會先給你看差異，看懂了再按執行，不要關掉這個確認。</dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ===== 下載 ===== -->
+<section class="download" id="download">
+  <div class="wrap">
+    <h2>三步開始使用</h2>
+    <ol class="steps">
+      <li><h3>下載</h3><p>在 GitHub 的發佈頁面，選擇檔名以 <code>win64.zip</code> 結尾的檔案，約 138 MB。</p></li>
+      <li><h3>解壓縮</h3><p>放在桌面或 <code>D:\ButtonWizard</code> 這類可以寫入的位置，不要放進 Program Files。</p></li>
+      <li><h3>打開 ButtonWizard.exe</h3><p>先選範例 <code>hello</code> 按 F10。它只會顯示訊息，不會動你的滑鼠鍵盤。</p></li>
+    </ol>
+    <p class="actions">
+      <a class="key key-mint" rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/releases/latest">下載 Windows 版</a>
+      <a class="key key-white" rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/blob/main/docs/TUTORIAL.md">閱讀完整教學</a>
+    </p>
+    <!-- 發佈新版本時，版本號、檔名與 SHA-256 都要一起更新（GitHub 發佈頁的檔案旁邊可以複製） -->
+    <div class="verify">
+      <h3>確認下載的檔案沒有被換過</h3>
+      <p>請只從上面的 GitHub 發佈頁下載。想再確認一次，就在下載資料夾開啟 PowerShell，執行：</p>
+      <pre><code>Get-FileHash ButtonWizard-0.1.0-win64.zip</code></pre>
+      <p>0.1.0 版的結果應該是下面這一串，大小寫不影響。不一樣就不要執行，刪掉重新下載。</p>
+      <pre><code>2b397fe1f38dd66d98ea30a8d6d6a1b1302162d7a88e7dd91e8237a1a2139181</code></pre>
+    </div>
+    <div class="licence">
+      <h3>誰可以免費使用</h3>
+      <p>個人可以免費下載，在自己的電腦上用於非商業用途。你自己寫的腳本屬於你。</p>
+      <p>在公司或組織的業務中使用，或要修改、複製、散布，請先取得作者的書面同意。原始碼公開供閱讀，保留所有權利。<a rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/blob/main/LICENSE">查看授權全文</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot-row">
+    <p>© 2026 ninjaren。畫面為 Button Wizard 0.1.0 的實際介面，內容使用示範資料。</p>
+    <p class="foot-links">
+      <a rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard">GitHub</a>
+      <a rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/blob/main/docs/FEATURES.md">功能說明</a>
+      <a rel="noopener noreferrer" href="https://github.com/ninjaren/SuperBWizard/blob/main/docs/REFERENCE.md">指令參考</a>
+    </p>
+  </div>
+</footer>
+
+<!-- 點截圖放大用的對話框（沒有 JavaScript 時，點截圖會直接開啟原圖） -->
+<dialog id="viewer" aria-label="放大的截圖">
+  <button type="button" id="viewer-close">關閉</button>
+  <img id="viewer-img" alt="">
+</dialog>
+<script src="js/main.js"></script>
+</body>
+</html>
