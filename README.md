@@ -16,6 +16,11 @@
 </p>
 
 <p align="center">
+  🌐 <b>介紹網站：<a href="https://superbwizard.allenlin.workers.dev/">superbwizard.allenlin.workers.dev</a></b><br>
+  功能介紹、實際操作畫面、資訊安全注意事項
+</p>
+
+<p align="center">
   <a href="#快速開始">快速開始</a> ·
   <a href="#第一課讓小精靈說話">第一課</a> ·
   <a href="#小精靈會哪些魔法">功能</a> ·
